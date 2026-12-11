@@ -41,8 +41,9 @@ jobs:
           W=$A/app/src/main/assets/app; mkdir -p $W
           for f in index.html luyende.html css img js tuvung; do [ -e "$f" ] || { echo "::error title=Thieu file tren repo::Khong thay $f o goc repo - hay keo tha lai TOAN BO noi dung goi TuHocToeic_SinhVien len repo"; exit 1; }; done
           cp index.html luyende.html $W/
-          for f in huongdan.html manifest.webmanifest; do [ -f "$f" ] && cp "$f" $W/ || echo "::warning::Repo chua co $f (goi web cu?)"; done
+          for f in huongdan.html manifest.webmanifest tronde.html; do [ -f "$f" ] && cp "$f" $W/ || echo "::warning::Repo chua co $f (goi web cu?)"; done
           cp -r css img js tuvung $W/
+          [ -d mau ] && cp -r mau $W/ || true
           rm -f $W/sw.js $W/tuvung/sw.js
           cp img/icon-512.png $A/app/src/main/res/mipmap/ic_launcher.png
           cat > $A/settings.gradle <<'EOF'
