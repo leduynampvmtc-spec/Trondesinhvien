@@ -450,6 +450,9 @@ async function aiAsk(prompt,onText){
   if(aiCtl)aiCtl.abort();const ctl=aiCtl=new AbortController();
   const models=await aiModels(kk.k);let last='';
   const pref=lsGet('aiModel');const order=pref&&models.includes(pref)?[pref,...models.filter(m=>m!==pref)]:models;
+  for(let round=0;round<3;round++){ // máy chủ bận → thử mẫu khác, rồi tự đợi và hỏi lại (tối đa 3 vòng)
+  let busy=false;
+  if(round){const el=document.getElementById('aitx');if(el)el.innerHTML='<span class="muted aicur">Máy chủ AI đang bận — tự thử lại lần '+(round+1)+'/3…</span>';await new Promise((res,rej)=>{const tm=setTimeout(res,round*4000);ctl.signal.addEventListener('abort',()=>{clearTimeout(tm);rej(Object.assign(new Error('abort'),{name:'AbortError'}))},{once:true})})}
   for(const m of order){
     for(const think of (lsGet('aiNoThink')==='1'?[false]:[true,false])){
       const gc={temperature:.4,maxOutputTokens:1400};if(think)gc.thinkingConfig={thinkingLevel:'minimal'};
@@ -459,6 +462,7 @@ async function aiAsk(prompt,onText){
       if(!r.ok){const t=await r.text().catch(()=>'');last=aiErr(r.status,t);
         if(r.status===400&&think&&/thinking/i.test(t)){lsSet('aiNoThink','1');continue}
         if(r.status===404||(r.status===400&&/model/i.test(t)&&!/API key/i.test(t)))break; // mẫu này không có → thử mẫu khác
+        if(r.status>=500||r.status===429){busy=true;break} // mẫu này đang bận → thử mẫu khác
         throw new Error(last)}
       lsSet('aiModel',m);
       const rd=r.body.getReader(),dec=new TextDecoder();let buf='',out='';
@@ -468,6 +472,8 @@ async function aiAsk(prompt,onText){
       if(!out)throw new Error('AI không trả lời (có thể câu hỏi bị chặn). Thử hỏi cách khác.');
       return {text:out,model:m,own:kk.own};
     }
+  }
+  if(!busy)break;
   }
   throw new Error(last||'Không tìm thấy mẫu AI phù hợp cho mã này.');
 }
@@ -529,7 +535,7 @@ function renderAI(){
       $('#aitx').outerHTML=aiMd(r.text)+`<div class="aimeta">AI (${esc(r.model)}) · ${((Date.now()-t0)/1000).toFixed(1)} giây${r.own?'':' · mã chung'} · <button class="btn sm" id="aire">Hỏi lại</button><button class="btn sm" id="aicp">Sao chép</button></div>`;bindOut(r.text);
     }catch(e){if(e.name==='AbortError')return;const el=$('#aitx');if(!el)return;
       if(e.message==='NOKEY'){el.innerHTML='<div class="empty" style="margin:0">Chưa có mã AI. Mở mục <b>⚙️ Mã AI</b> bên dưới để thêm mã (miễn phí).</div>';const s=$('#aiset');if(s){s.open=true;s.scrollIntoView({behavior:'smooth',block:'start'})}}
-      else{el.innerHTML=`<div class="empty" style="margin:0">${esc(e.message)}</div>`;if(/Mã AI|mã riêng/.test(e.message)){const s=$('#aiset');if(s)s.open=true}}}
+      else{el.innerHTML=`<div class="empty" style="margin:0">${esc(e.message)} <button class="btn sm" id="aitry">↻ Thử lại</button></div>`;const tb=$('#aitry');if(tb)tb.onclick=()=>go(true);if(/Mã AI|mã riêng/.test(e.message)){const s=$('#aiset');if(s)s.open=true}}}
   };
   const bindOut=a=>{const r=$('#aire');if(r)r.onclick=()=>go(true);const c=$('#aicp');if(c)c.onclick=()=>{(navigator.clipboard?navigator.clipboard.writeText(a):Promise.reject()).then(()=>toast('Đã sao chép.'),()=>toast('Không sao chép được.'))}};
   document.querySelectorAll('.aichip[data-v]').forEach(b=>b.onclick=()=>{inp.value=b.dataset.v;inp.focus();inp.setSelectionRange(inp.value.length,inp.value.length)});
