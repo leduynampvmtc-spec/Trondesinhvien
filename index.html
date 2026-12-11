@@ -30,6 +30,8 @@
   .app.vocab { border-top: 6px solid #e8a317; }
   .app.quiz { border-top: 6px solid #0f5a85; }
   .app.prac { border-top: 6px solid #138a52; }
+  .app.mix { border-top: 6px solid #6b4bd8; grid-column: 1 / -1; }
+  .app.mix .go { background: #6b4bd8; border-color: #6b4bd8; }
   .row2 { display: flex; gap: 8px; flex-wrap: wrap; }
   .row2 .btn { flex: 1 1 auto; text-align: center; }
   .stu { border-top: 1px dashed var(--line); padding-top: 12px; }
@@ -72,6 +74,15 @@
         <li>Chấm điểm ngay, điểm TOEIC ước tính, xem lại câu sai; lưu trên máy, không cần mạng</li>
       </ul>
       <a class="btn primary go" href="luyende.html">Mở Luyện đề TOEIC →</a>
+    <section class="app mix">
+      <a class="hd" href="tronde.html"><img src="img/icon-192.png" alt=""><div><h2>Trộn đề &amp; luyện Reading</h2><div class="sub">Part 5 · 6 · 7 — có AI phân tích đề</div></div></a>
+      <ul>
+        <li>Nạp đề <b>Word, PDF, .zip, .rar</b> (theo mẫu soạn đề), nạp nhiều file một lúc</li>
+        <li>Luyện riêng <b>Part 5, 6, 7</b>, giờ chuẩn TOEIC (10 + 10 + 55 phút), sửa được số câu, số phút</li>
+        <li>Chọn <b>cho / không cho quay lại</b> câu trước; bật <b>hiện đáp án ngay sau mỗi câu</b> để ôn</li>
+        <li>🤖 Tab AI Gemini (miễn phí): phân tích đề, soát đáp án, lọc từ vựng khó</li>
+      </ul>
+      <a class="btn primary go" href="tronde.html">Mở Trộn đề &amp; luyện Reading →</a>
     </section>
   </div>
   <div class="card" style="margin-top:18px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
@@ -80,7 +91,7 @@
     <a class="btn" id="apkHome" href="https://github.com/leduynampvmtc-spec/Trondesinhvien/releases/download/apk/TuHocToeic-Android.apk">🤖 Tải app Android (.apk)</a>
   </div>
 </main>
-<footer class="foot" style="margin-top:30px"><div class="wrap row"><div id="authorBox"></div><span class="spacer"></span><span>Tự học TOEIC · v2.3</span></div></footer>
+<footer class="foot" style="margin-top:30px"><div class="wrap row"><div id="authorBox"></div><span class="spacer"></span><span>Tự học TOEIC · v2.4</span></div></footer>
 <script src="js/config.js"></script>
 <script src="js/common.js"></script>
 <script>

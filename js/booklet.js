@@ -201,6 +201,32 @@
     runs.extra = (runs.extra || []).filter(r => r[0] > runs[runs.length - 1][1]);
     return runs;
   }
+  /** v2.4: đọc chữ từng trang PDF → tìm trang bảng đáp án ("1 (C) 2 (B) …", ≥ 20 cặp số–đáp án trên 1 trang) */
+  async function textKey(file) {
+    const lib = await pdfLib();
+    const task = lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) });
+    const doc = await task.promise; const map = {}; let keyFrom = 0, hasL = false, hasR = false;
+    try {
+      for (let i = 1; i <= doc.numPages; i++) {
+        const page = await doc.getPage(i), tc = await page.getTextContent();
+        // gom chữ theo dòng
+        const rows = [];
+        tc.items.forEach(it => { if (!it.str) return; const y = Math.round(it.transform[5]); let r = rows.find(r0 => Math.abs(r0.y - y) < 3); if (!r) rows.push(r = { y, it: [] }); r.it.push(it); });
+        rows.sort((a, b) => b.y - a.y);
+        const txt = rows.map(r => r.it.sort((a, b) => a.transform[4] - b.transform[4]).map(x => x.str).join(' ')).join('\n');
+        if (/LISTENING\s+TEST/i.test(txt)) hasL = true;
+        if (/READING\s+TEST/i.test(txt)) hasR = true;
+        const pairs = (txt.match(/(^|[^\d])\d{1,3}\s*[.)]?\s*\(\s*[A-D]\s*\)(?![A-Za-z])/g) || []).length;
+        if (pairs >= 20) {
+          if (!keyFrom) keyFrom = i;
+          const km = parseKey(txt.replace(/(\d{1,3})\s*\(\s*([A-D])\s*\)/g, ' $1 ($2) '));
+          Object.keys(km).forEach(n => { if (map[n] == null) map[n] = km[n]; });
+        }
+        page.cleanup();
+      }
+    } finally { try { task.destroy(); } catch (e) { /* bỏ qua */ } }
+    return { map, nKey: Object.keys(map).length, keyFrom, lr: hasL && hasR };
+  }
   /* ---- Bảng đáp án dạng ảnh scan (trang ANSWERS) ---- */
   const secOfName = (n) => /(^|[^a-z])(lc|listening|nghe)/i.test(n) ? 'L' : /(^|[^a-z])(rc|reading|đọc|doc)([^a-z]|$)/i.test(n) ? 'R' : '';
   async function pageImage(page, width) {
@@ -310,9 +336,12 @@
   }
   function autoFirst(pages, valid) {
     let prev = 0;
+    const all = new Set(); pages.forEach(p => (p.nums || []).forEach(n => all.add(n)));
     pages.forEach(p => {
       const c = (p.nums || []).filter(n => valid(n, p.sec) && n > prev);
       p.first = c.length ? c[0] : null;
+      // v2.4: số câu đầu trang bị đọc sai (vd "7." ra "17." do phông chữ) → các câu ở giữa không nằm trang nào thì thuộc trang này
+      if (p.first && prev && p.first > prev + 1) { let miss = true; for (let n = prev + 1; n < p.first; n++) if (all.has(n)) { miss = false; break; } if (miss && valid(prev + 1, p.sec)) p.first = prev + 1; }
       if (p.first) prev = c[c.length - 1];
     });
   }
@@ -377,7 +406,7 @@
     });
     return out;
   }
-  function openImport(ctx) {
+  function openImport(ctx, initFiles) {
     const st = { pdfs: [], auds: [], keyImgs: [], keyText: '', name: '', pages: [], rendered: false, firstLists: null, msgs: [], curTest: 0, ansBlocks: {}, ansTest: 0 };
     const LOC = !!ctx.putBlob; // v2.2 — sinh viên tự luyện: lưu trang đề, file nghe ngay trên máy (không cần máy chủ)
     const partSel = (v) => '<select data-apart>' + [['1', 'Part 1'], ['2', 'Part 2'], ['3', 'Part 3'], ['4', 'Part 4'], ['all', 'Toàn bộ phần Nghe (1 file)'], ['', '— không dùng —']].map(o => '<option value="' + o[0] + '"' + (o[0] === v ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>';
@@ -385,7 +414,7 @@
     const render = () => {
       const km = parseKey(st.keyText), kn = Object.keys(km).length;
       ctx.modal('<div class="row"><h2 style="margin:0">Nạp đề TOEIC nguyên bộ</h2><span class="spacer"></span><button class="btn sm" id="bkClose">Đóng</button></div>' +
-        '<p class="hint">' + (LOC ? '<b>Tự luyện:</b> bộ đề được lưu ngay trên máy này, không gửi đi đâu. ' : '') + 'Dùng cho bộ đề TOEIC / ETS có sẵn: <b>file PDF đề</b> (LC, RC), <b>đáp án</b> và <b>file nghe theo Part</b>. Học sinh xem đúng trang đề gốc trên điện thoại/máy tính, chọn đáp án ở phiếu trả lời ngay dưới trang đề, file nghe tự phát lần lượt Part 1 → 4. Có thể chọn thẳng file <b>.zip</b> của bộ đề. <b>Mới:</b> chọn thêm file <b>KEY / SCRIPT AND KEY (.pdf)</b> — phần mềm tự đọc đáp án, không phải gõ; file <b>TRANSCRIPT</b> tự bỏ qua; file nghe từng câu tự gộp theo Part; sách nhiều Test thì điền <b>Trang … – …</b> để lấy riêng từng Test.</p>' +
+        '<p class="hint">' + (LOC ? '<b>Tự luyện:</b> bộ đề được lưu ngay trên máy này, không gửi đi đâu. ' : '') + 'Dùng cho bộ đề TOEIC / ETS có sẵn: <b>file PDF đề</b> (LC, RC), <b>đáp án</b> và <b>file nghe theo Part</b>. Học sinh xem đúng trang đề gốc trên điện thoại/máy tính, chọn đáp án ở phiếu trả lời ngay dưới trang đề, file nghe tự phát lần lượt Part 1 → 4. Có thể chọn thẳng file <b>.zip</b> của bộ đề. <b>Mới:</b> chọn thêm file <b>KEY / SCRIPT AND KEY (.pdf)</b> — phần mềm tự đọc đáp án, không phải gõ; file <b>TRANSCRIPT</b> tự bỏ qua; file nghe từng câu tự gộp theo Part; sách nhiều Test thì điền <b>Trang … – …</b> để lấy riêng từng Test. <b>Mới v2.4:</b> đề 1 file PDF có cả <b>Nghe + Đọc + bảng đáp án ở cuối</b> và <b>1 file nghe liền</b> cả phần Nghe → chỉ cần chọn 2 file đó: phần mềm tự đọc đáp án, bỏ trang đáp án / phiếu trả lời, và tự dò quãng lặng trong file nghe để lật trang.</p>' +
         '<label class="drop" id="bkDrop" for="bkIn"><b>Kéo thả hoặc bấm để chọn file</b> — .zip bộ đề, hoặc các file .pdf, .mp3, file đáp án (.docx / .txt / ảnh)<div class="hint">Chọn được nhiều file cùng lúc.</div></label><input type="file" id="bkIn" class="hide" multiple accept=".zip,.pdf,.docx,.txt,.csv,audio/*,image/*,.mp3,.m4a,.wav">' + (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ? '' : '<div class="hint" style="margin-top:4px">Hoặc <label for="bkDir" style="display:inline;margin:0;font-weight:600;color:var(--brand-2);text-decoration:underline;cursor:pointer">chọn cả một thư mục</label> (vd thư mục ETS 2026 PUBLIC có nhiều Test).</div><input type="file" id="bkDir" class="hide" webkitdirectory multiple>') +
         (lastMulti ? '<div class="msg info multi"><b>' + esc(lastMulti.name) + '</b> có <b>' + lastMulti.tests.length + ' đề</b> — chọn đề cần nạp (mỗi lần 1 đề; nạp xong mở lại sẽ chọn tiếp đề khác):<div class="mtests">' + lastMulti.tests.map(n => '<button class="btn sm' + (st.curTest === n ? ' primary' : '') + '" data-mt="' + n + '">Test ' + String(n).padStart(2, '0') + (lastMulti.done[n] ? ' ✓' : '') + '</button>').join('') + '</div>' +
           (lastMulti.tests.every(n => lastMulti.done[n]) ? '<div class="hint" style="margin-top:8px">Đã nạp xong tất cả các đề trong file này.</div>' : '<div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap"><button class="btn primary" id="bkAll">⚡ Nạp tất cả ' + lastMulti.tests.filter(n => !lastMulti.done[n]).length + ' đề' + (lastMulti.tests.some(n => lastMulti.done[n]) ? ' còn lại' : '') + ' một lần</button><span class="hint">Mỗi Test thành 1 ngân hàng riêng: tự tìm trang, đáp án, file nghe rồi ' + (LOC ? 'lưu trên máy' : 'lưu lên Drive') + ' (khoảng 1–2 phút / đề). Để nguyên cửa sổ đến khi xong.</span></div>') + '<div id="bkBatch"></div></div>' : '') +
@@ -514,6 +543,20 @@
               else msg('warn', esc(f.name) + ': không tự tìm được trang của Test ' + f._bookTest + ' — điền Trang … – … bằng tay.');
             } catch (e) { msg('warn', esc(f.name) + ': ' + esc(e.message) + ' — điền Trang … – … bằng tay.'); }
           }
+          if (!f._bookTest) {   // v2.4: sách 1 file có cả Nghe + Đọc + bảng đáp án ở cuối
+            try {
+              msg('info', 'Đang tìm bảng đáp án trong ' + esc(f.name) + '…');
+              const tk = await textKey(f);
+              if (tk.nKey >= 10) {
+                const km = parseKey(st.keyText); let add = 0;
+                Object.keys(tk.map).forEach(q => { if (km[q] == null) { km[q] = tk.map[q]; add++; } });
+                st.keyText = keyText(km);
+                if (!item.to && tk.keyFrom > 1) { item.from = item.from || '1'; item.to = String(tk.keyFrom - 1); }
+                msg('ok', esc(f.name) + ': tìm thấy <b>bảng đáp án ở trang ' + tk.keyFrom + '</b> — đọc được ' + tk.nKey + ' đáp án' + (add < tk.nKey ? ' (điền ' + add + ' câu còn trống)' : '') + '; trang đáp án / phiếu trả lời không đưa vào đề (lấy trang 1–' + (tk.keyFrom - 1) + ').');
+              }
+              if (tk.lr && sec === 'LR') msg('ok', esc(f.name) + ': có cả <b>LISTENING TEST</b> và <b>READING TEST</b> trong 1 file → để “Cả Nghe và Đọc”.');
+            } catch (e) { /* PDF scan hoặc lỗi đọc chữ: bỏ qua bước này */ }
+          }
           st.pdfs.push(item); st.rendered = false;
         } else if (AUD_EXT.includes(ext)) {
           const ap = audPart(f.name);
@@ -548,7 +591,7 @@
         st.msgs.forEach(m => { const mm = m[1].match(/ — file không ghi đáp án câu ([\d, ]+) \(gõ thêm vào ô đáp án\)/); if (mm && mm[1].split(',').every(x => km[+x] != null)) { m[1] = m[1].replace(mm[0], ' — các câu file này không ghi đã có từ bảng đáp án'); m[0] = 'ok'; } });
       }
       // một file nghe duy nhất, không ghi Part => toàn bộ phần Nghe
-      if (st.auds.length === 1 && !st.auds[0].part) st.auds[0].part = 'all';
+      if (st.auds.length === 1 && (!st.auds[0].part || (st.auds[0].num && st.auds[0].file.size > 15 * 1048576))) { st.auds[0].part = 'all'; st.auds[0].num = 0; }   // v2.4: "Test 01.mp3" dài cả phần Nghe không phải file câu 1
       ['1', '2', '3', '4'].forEach(pt => { if (st.auds.some(a => a.part === pt && !a.num)) st.auds = st.auds.filter(a => a.part !== pt || !a.num); });
       st.auds.sort((a, b) => (a.part || '9').localeCompare(b.part || '9') || a.num - b.num || a.file.name.localeCompare(b.file.name));
       st.pdfs.sort((a, b) => (a.sec === 'L' ? 0 : a.sec === 'LR' ? 1 : 2) - (b.sec === 'L' ? 0 : b.sec === 'LR' ? 1 : 2));
@@ -701,6 +744,7 @@
       render(); show(''); toast('Đã nạp ' + okN + '/' + todo.length + ' đề', okN === todo.length ? 'ok' : 'warn');
     }
     render();
+    if (initFiles && initFiles.length) { msg('info', 'Đang mở ' + initFiles.length + ' file…'); addFiles(Array.from(initFiles)); }   // v2.4: file chuyển từ trang Trộn đề (như v3.3)
   }
 
   /* ------------------------------ xem / sửa ------------------------------ */

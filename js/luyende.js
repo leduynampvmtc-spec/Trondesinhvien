@@ -101,8 +101,10 @@
   function marksFromEnv(env, k, nums) {
     const N = nums.length; if (N < 2) return null;
     const p34 = (i) => (k === '3' || k === '4') ? i : (k === 'all' ? i - 31 : -1); // vị trí trong chuỗi Part 3–4 (nhóm 3 câu)
-    for (const minLen of (k === '3' || k === '4') ? [6, 5, 4, 3.5] : [3.5, 3, 2.5]) {
+    for (const minLen of (k === '3' || k === '4') ? [6, 5, 4, 3.5] : k === 'all' ? [2.5, 3, 3.5] : [3.5, 3, 2.5]) {   // 1 file cả phần Nghe: quãng lặng cuối Part 1 thường ngắn (~3 giây) nên thử 2,5 giây trước
       const G = silences(env, minLen); let best = null;
+      // v2.4: "Go on to the next page" — câu nói rất ngắn (< 2,5 giây) kẹp giữa 2 quãng lặng → gộp thành 1 quãng (lật trang khi câu sau bắt đầu)
+      for (let x = 1; x < G.length; x++) if (G[x].a - G[x - 1].b < 2.5) { G[x - 1].b = G[x].b; G[x - 1].end = G[x].end; G.splice(x, 1); x--; }
       // 3 cách ghép: N quãng lặng cuối = sau câu 1..N; lùi 1 (có lời chào kết + lặng ở cuối); thiếu quãng lặng sau câu cuối
       for (const c of [{ j: G.length - N, n: N }, { j: G.length - N - 1, n: N }, { j: G.length - (N - 1), n: N - 1 }]) {
         if (c.j < 0 || c.n < 1) continue;
@@ -692,5 +694,16 @@
   window.addEventListener('pagehide', saveCur);
   document.addEventListener('visibilitychange', () => { if (document.hidden) saveCur(); else if (S && navigator.wakeLock && !REVIEW()) navigator.wakeLock.request('screen').then(w => { wake = w; }).catch(() => {}); });
   window.addEventListener('beforeunload', (e) => { if (importing || (S && !REVIEW() && A.k)) { e.preventDefault(); e.returnValue = ''; } });
-  gc().then(renderLib);
+  gc().then(renderLib).then(() => handoff());
+  /** v2.4: trang Trộn đề gửi sang bộ đề TOEIC nguyên bộ (PDF đề + file nghe + đáp án) → mở ngay cửa sổ Nạp bộ đề */
+  async function handoff() {
+    if (!/[#&]nap\b/.test(location.hash)) return;
+    history.replaceState(null, '', location.pathname);
+    let files = null;
+    try {
+      const db = await new Promise((res, rej) => { const r = indexedDB.open('td-handoff', 1); r.onupgradeneeded = () => r.result.createObjectStore('x'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+      files = await new Promise((res) => { const t = db.transaction('x', 'readwrite'), st = t.objectStore('x'), g = st.get('files'); g.onsuccess = () => { res(g.result || null); st.delete('files'); }; g.onerror = () => res(null); });
+    } catch (e) { files = null; }
+    if (files && files.length && window.QuizBook) { importing = true; QuizBook.openImport(bookCtx, files); }
+  }
 })();
