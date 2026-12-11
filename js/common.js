@@ -1,4 +1,14 @@
 /* common.js — tiện ích dùng chung. Phần mềm: Lê Duy Nam — GV Trường CĐ Dầu khí */
+/* v2.4: máy Android / Huawei đời cũ (WebView cũ) chưa có "for await" trên ReadableStream — pdf.js cần khi đọc chữ PDF */
+(function () {
+  try {
+    if (typeof ReadableStream !== 'undefined' && typeof Symbol !== 'undefined' && Symbol.asyncIterator && !ReadableStream.prototype[Symbol.asyncIterator]) {
+      const it = async function* () { const r = this.getReader(); try { for (;;) { const x = await r.read(); if (x.done) return; yield x.value; } } finally { try { r.releaseLock(); } catch (e) { /* bỏ qua */ } } };
+      ReadableStream.prototype[Symbol.asyncIterator] = it;
+      if (!ReadableStream.prototype.values) ReadableStream.prototype.values = it;
+    }
+  } catch (e) { /* bỏ qua */ }
+})();
 (function (root) {
   'use strict';
   const $ = (s, el) => (el || document).querySelector(s);

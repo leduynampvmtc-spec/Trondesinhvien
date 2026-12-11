@@ -139,7 +139,23 @@
         if (isPdf) {
           add('info" data-wait="1', 'Đang đọc chữ trong ' + esc(f.name) + '…');
           let p = null; try { p = await QuizPdfIn.toDocx(f); } finally { const w = msg.querySelector('[data-wait]'); if (w) w.remove(); }
-          if (!p.buffer) { add('warn', esc(f.name) + ': PDF dạng ảnh chụp / scan, không có chữ để tách câu → mở bằng Luyện đề TOEIC (xem đúng trang đề gốc, tô phiếu trả lời).'); book.push(f); continue; }
+          if (!p.buffer || (p.images && p.chars < 80 * p.pages)) {   // không có chữ / chỉ có vài chữ watermark trên ảnh scan
+            // v2.4: PDF scan (ảnh) — đề ngắn (≤ 12 trang) thì nhờ Gemini đọc ảnh, tách câu và chọn đáp án; bộ đề dài có phần Nghe → Luyện đề
+            if (p.pages <= 12 && AI.gemini.getKey()) {
+              add('info" data-wait="1', '🤖 ' + esc(f.name) + ': PDF dạng ảnh scan (' + p.pages + ' trang) — đang nhờ Gemini đọc đề và tạo đáp án… <span data-prog></span>');
+              const w = msg.querySelector('[data-wait]');
+              try {
+                const b = await aiOcrPdf(f, (t) => { const pg = w && w.querySelector('[data-prog]'); if (pg) pg.textContent = t; });
+                inferParts(b); await DB.put('banks', b);
+                const s2 = stats(b);
+                add(s2.n ? 'ok' : 'warn', esc(f.name) + ': 🤖 Gemini đọc được <b>' + s2.n + ' câu</b>' + (s2.parts[5] + s2.parts[6] + s2.parts[7] ? ' (Part 5: ' + s2.parts[5] + ', Part 6: ' + s2.parts[6] + ', Part 7: ' + s2.parts[7] + ')' : '') + ' từ ảnh scan, kèm đáp án và giải thích — nên bấm “Xem / sửa đáp án” xem lại (AI có thể đọc nhầm).');
+              } catch (e) { add('bad', esc(f.name) + ': Gemini chưa đọc được đề scan — ' + esc(e.message === 'NOKEY' ? 'chưa có mã Gemini' : e.message)); }
+              finally { if (w) w.remove(); }
+              continue;
+            }
+            if (p.pages <= 12) { add('warn', esc(f.name) + ': PDF dạng <b>ảnh scan</b> (không có chữ). Thêm <b>mã Gemini</b> (tab 🤖 AI → ⚙️ Mã AI, miễn phí) rồi nạp lại file này — AI sẽ đọc ảnh, tách câu hỏi và tạo đáp án. Bộ đề TOEIC đầy đủ có file nghe thì dùng Luyện đề TOEIC.'); continue; }
+            add('warn', esc(f.name) + ': PDF dạng ảnh chụp / scan, không có chữ để tách câu → mở bằng Luyện đề TOEIC (xem đúng trang đề gốc, tô phiếu trả lời).'); book.push(f); continue;
+          }
           if (p.lines && p.lines.some(l => /^\s*LISTENING\s+TEST\b/i.test(l.text))) { add('ok', esc(f.name) + ': là <b>đề TOEIC nguyên bộ</b> (có phần LISTENING TEST) → mở bằng Luyện đề TOEIC.'); book.push(f); continue; }
           buf = p.buffer; extra = ' (đọc từ PDF — nên bấm “Xem / sửa đáp án” kiểm tra lại)';
         } else buf = await f.arrayBuffer();
@@ -189,6 +205,52 @@
       box.insertAdjacentHTML('beforeend', '<div class="msg info row"><span style="flex:1">' + files.map(f => esc(f.name)).join(', ') + ': bộ đề TOEIC nguyên bộ (đề có phần Nghe / PDF scan) — làm ở <b>Luyện đề TOEIC</b>.</span><button class="btn primary" id="toBook">Mở trong Luyện đề TOEIC →</button></div>');
       $('#toBook').onclick = go;
     } else go();
+  }
+  /** v2.4: đọc đề PDF scan bằng Gemini (ảnh từng trang) → ngân hàng câu hỏi có đáp án */
+  async function aiOcrPdf(file, onProg) {
+    const base = new URL('js/vendor/', location.href).href;
+    const L = await import(base + 'pdf.min.mjs'); L.GlobalWorkerOptions.workerSrc = base + 'pdf.worker.min.mjs';
+    const task = L.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }); const doc = await task.promise;
+    const imgs = [];
+    try {
+      for (let i = 1; i <= doc.numPages; i++) {
+        onProg && onProg('chuẩn bị trang ' + i + '/' + doc.numPages);
+        const page = await doc.getPage(i), v1 = page.getViewport({ scale: 1 }), vp = page.getViewport({ scale: 1600 / v1.width });
+        const cv = document.createElement('canvas'); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+        const c = cv.getContext('2d'); c.fillStyle = '#fff'; c.fillRect(0, 0, cv.width, cv.height);
+        await page.render({ canvasContext: c, viewport: vp }).promise;
+        imgs.push(cv.toDataURL('image/jpeg', 0.82).split(',')[1]); page.cleanup();
+      }
+    } finally { try { task.destroy(); } catch (e) { /* bỏ qua */ } }
+    const sys = 'You are an expert TOEIC teacher. You transcribe scanned English multiple-choice tests exactly and answer them correctly. Reply with JSON only, no markdown.';
+    const ask = 'These images are pages of an English test (TOEIC Reading style). Transcribe EVERY multiple-choice question exactly as printed (keep "-------" blanks). For Part 6/7 texts, transcribe the full passage once. Then choose the correct answer for each question.\nReturn ONE JSON object:\n{"passages":[{"id":"P<number of the first question that refers to it>","title":"<e.g. Questions 131-134 refer to the following e-mail.>","text":"<full passage text, keep line breaks with \\n; write blanks as their question number like (131)>"}],\n "questions":[{"num":<printed number>,"passage":"<passage id or empty>","stem":"<question text>","options":["<A text>","<B text>","<C text>","<D text>"],"answer":"<letter>","why":"<giải thích rất ngắn bằng tiếng Việt, tối đa 25 từ>"}]}\nFor Part 6 blank questions with no question text, use stem "Choose the best answer for blank (<num>)." Skip directions and example items. Do not invent questions that are not on the pages.';
+    const P = [], Q = [];
+    for (let s0 = 0; s0 < imgs.length; s0 += 4) {
+      onProg && onProg('Gemini đang đọc trang ' + (s0 + 1) + '–' + Math.min(imgs.length, s0 + 4) + '/' + imgs.length + '…');
+      const parts = [{ text: ask + (Q.length ? '\nQuestions already read from earlier pages end at number ' + Q[Q.length - 1].num + '; if a passage started on an earlier page, reuse id "P' + (Q.length ? Q[Q.length - 1].num : '') + '" style ids.' : '') }].concat(imgs.slice(s0, s0 + 4).map(d => ({ inline_data: { mime_type: 'image/jpeg', data: d } })));
+      const r = await aiAsk('gemini', sys, parts, () => {});
+      const t = String(r.text || '').replace(/```(?:json)?/gi, '');
+      let o = null; try { o = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)); } catch (e) { o = null; }
+      if (!o || !Array.isArray(o.questions)) throw new Error('Gemini trả lời không đúng dạng — thử lại sau ít phút.');
+      (o.passages || []).forEach(x => { if (x && x.id && !P.some(y => y.id === x.id)) P.push(x); });
+      o.questions.forEach(x => { if (x && Array.isArray(x.options) && x.options.length >= 2 && !Q.some(y => +y.num === +x.num)) Q.push(x); });
+    }
+    if (!Q.length) throw new Error('không thấy câu trắc nghiệm nào trên ảnh.');
+    Q.sort((a, b) => (+a.num || 0) - (+b.num || 0));
+    const groups = [], gi = {};
+    const para = (t) => String(t || '').split(/\n+/).map(l => '<p>' + esc(l) + '</p>').join('');
+    const questions = Q.map(x => {
+      let g = null;
+      if (x.passage && P.some(y => y.id === x.passage)) { if (gi[x.passage] == null) { const pp = P.find(y => y.id === x.passage); gi[x.passage] = groups.length; groups.push({ title: pp.title || 'Đoạn văn', stem: para(pp.text), skill: 'R' }); } g = gi[x.passage]; }
+      const opts = x.options.map(o => String(o).replace(/^\s*\(?[A-D][).]\s*/, '').trim());
+      const k = String(x.answer || '').trim().toUpperCase().charCodeAt(0) - 65;
+      const q = { type: 'mc', num: x.num, stem: esc(x.stem || ''), text: String(x.stem || ''), options: opts.map(esc), optText: opts, correct: k >= 0 && k < opts.length ? [k] : [], skill: 'R', aiKey: true, aiOcr: true };
+      if (g != null) q.g = g;
+      if (x.why) q.aiWhy = String(x.why).slice(0, 300);
+      if (!q.correct.length) q.warn = 'Chưa xác định được đáp án đúng';
+      return q;
+    });
+    return { id: 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: file.name.replace(/\.pdf$/i, ''), file: file.name, addedAt: Date.now(), questions, groups, aiOcr: true };
   }
   function modal(html) { $('#modalBody').innerHTML = html; $('#modal').classList.add('on'); }
   function closeModal() { $('#modal').classList.remove('on'); $('#modalBody').innerHTML = ''; }
@@ -504,8 +566,8 @@
     const pref = lsGet('td.gemModel'); const order = pref && models.includes(pref) ? [pref].concat(models.filter(m => m !== pref)) : models;
     for (const m of order) {
       for (const think of (lsGet('td.gemNoThink') === '1' ? [false] : [true, false])) {
-        const gc = { temperature: 0.3, maxOutputTokens: 8192 }; if (think) gc.thinkingConfig = { thinkingLevel: 'low' };
-        let r; try { r = await fetch(GEM + 'models/' + m + ':streamGenerateContent?alt=sse', { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: gc }) }); } catch (e) { net(e); }
+        const gc = { temperature: 0.3, maxOutputTokens: Array.isArray(prompt) ? 32768 : 8192 }; if (think) gc.thinkingConfig = { thinkingLevel: 'low' };
+        let r; try { r = await fetch(GEM + 'models/' + m + ':streamGenerateContent?alt=sse', { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: 'user', parts: Array.isArray(prompt) ? prompt : [{ text: prompt }] }], generationConfig: gc }) }); } catch (e) { net(e); }
         if (!r.ok) {
           const t = await r.text().catch(() => ''); last = aiErr(p, r.status, t);
           if (r.status === 400 && think && /thinking/i.test(t)) { lsSet('td.gemNoThink', '1'); continue; }
