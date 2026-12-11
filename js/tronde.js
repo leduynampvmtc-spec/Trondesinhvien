@@ -293,8 +293,9 @@
     let pick = jget('td.pick', null); if (!pick || !pick.some(id => BANKS.some(b => b.id === id))) pick = [BANKS[BANKS.length - 1].id];
     pick = pick.filter(id => BANKS.some(b => b.id === id));
     const set = Object.assign({ scope: 'parts', parts: [5, 6, 7], cnt: {}, count: '', back: true, each: false, shuf: true, shufOpt: true, limit: true, mins: null }, sv);
+    set.pm = Object.assign({ 5: STD[5].min, 6: STD[6].min, 7: STD[7].min }, set.pm || {});   // v2.4: phút chuẩn từng Part (sửa được)
     shell('<div class="card"><h2 style="margin:0 0 8px">Chọn đề</h2><div class="bkpick">' + BANKS.map(b => { const s = stats(b); return '<label class="check"><input type="checkbox" data-bk="' + b.id + '"' + (pick.includes(b.id) ? ' checked' : '') + '> ' + esc(b.name) + ' <span class="hint" style="margin:0">(' + s.n + ' câu)</span></label>'; }).join('') + '</div></div>' +
-      '<div class="card"><h2 style="margin:0 0 8px">Phần luyện</h2><div class="seg" id="segScope"><button data-s="parts">Reading theo Part 5 / 6 / 7</button><button data-s="all">Tất cả câu trong đề</button></div><div id="scopeBox" style="margin-top:10px"></div></div>' +
+      '<div class="card"><h2 style="margin:0 0 8px">Phần luyện</h2><div class="row" style="gap:8px;margin:0 0 10px"><span class="hint" style="margin:0">Chọn nhanh:</span><button class="btn sm" data-pre="all">Cả bài Reading · 75 phút</button><button class="btn sm" data-pre="5">Part 5 · 10 phút</button><button class="btn sm" data-pre="6">Part 6 · 10 phút</button><button class="btn sm" data-pre="7">Part 7 · 55 phút</button></div><div class="seg" id="segScope"><button data-s="parts">Reading theo Part 5 / 6 / 7</button><button data-s="all">Tất cả câu trong đề</button></div><div id="scopeBox" style="margin-top:10px"></div></div>' +
       '<div class="card"><h2 style="margin:0 0 8px">Thời gian & cách làm</h2>' +
       '<label class="check"><input type="checkbox" id="oLimit"> Giới hạn thời gian</label><div class="row limrow" id="limRow"><input type="number" id="oMins" min="1" max="300" inputmode="numeric" style="width:96px"><span>phút</span><button class="btn sm" id="oStd" type="button">Giờ chuẩn TOEIC</button></div><div class="hint" id="limHint"></div>' +
       '<label class="check"><input type="checkbox" id="oBack"> Cho quay lại xem / sửa câu trước</label><div class="hint" style="margin:-2px 0 8px 26px">Bỏ chọn = như thi: làm xong câu nào sang câu đó, không quay lại.</div>' +
@@ -304,10 +305,22 @@
       '<div class="card"><div id="sumBox" class="hint" style="margin:0 0 10px"></div><button class="btn primary big wide" id="oGo">▶ Bắt đầu làm bài</button></div>');
     const sel = () => pick.map(id => BANKS.find(b => b.id === id)).filter(Boolean);
     const avail = () => { const o = { 5: 0, 6: 0, 7: 0, all: 0 }; sel().forEach(b => b.questions.forEach(q => { if (!usable(q)) return; o.all++; if (o[q.part] != null) o[q.part]++; })); return o; };
+    // phút cho n câu của Part p theo giờ chuẩn (đủ số câu chuẩn = đúng giờ chuẩn; ít / nhiều hơn thì chia theo tỉ lệ)
+    const pMins = (p, n) => n ? set.pm[p] * n / STD[p].n : 0;
     const stdMins = () => {
       const a = avail();
-      if (set.scope === 'all') return Math.max(1, Math.ceil(a.all * 0.75));   // ~45 giây / câu (nhịp Reading TOEIC)
-      let m = 0; set.parts.forEach(p => { const n = Math.min(a[p], +set.cnt[p] || a[p]); m += STD[p].min * n / STD[p].n; }); return Math.max(1, Math.ceil(m));
+      if (set.scope === 'all') {   // cả đề: câu có Part tính theo giờ chuẩn của Part đó, câu chưa rõ Part ~45 giây / câu
+        const want = Math.min(a.all, +set.count || a.all), f = a.all ? want / a.all : 0;
+        const m = (pMins(5, a[5]) + pMins(6, a[6]) + pMins(7, a[7]) + (a.all - a[5] - a[6] - a[7]) * 0.75) * f;
+        return Math.max(1, Math.ceil(m));
+      }
+      let m = 0; set.parts.forEach(p => { m += pMins(p, Math.min(a[p], +set.cnt[p] || a[p])); }); return Math.max(1, Math.ceil(m));
+    };
+    const timeLine = () => {
+      const a = avail();
+      if (set.scope === 'all') return '';
+      const ps = set.parts.filter(p => a[p]).map(p => { const n = Math.min(a[p], +set.cnt[p] || a[p]); return 'Part ' + p + ': ' + n + ' câu · ' + (Math.round(pMins(p, n) * 10) / 10).toString().replace('.', ',') + ' phút'; });
+      return ps.length ? ps.join(' + ') + ' → làm tròn ' + stdMins() + ' phút' : '';
     };
     const save = () => { jset('td.set', set); jset('td.pick', pick); };
     const paint = () => {
@@ -315,19 +328,22 @@
       $$('#segScope button').forEach(b => b.classList.toggle('on', b.dataset.s === set.scope));
       if (set.scope === 'parts') {
         $('#scopeBox').innerHTML = (a[5] + a[6] + a[7] ? '' : '<div class="msg warn" style="margin:0 0 8px">Đề đã chọn chưa chia Part (trong file Word không có dòng tiêu đề “Part 5”, “Part 6”, “Part 7”). Chọn <b>Tất cả câu trong đề</b>, hoặc thêm dòng tiêu đề Part vào file rồi nạp lại.</div>') +
-          '<table class="ptbl"><tr><th></th><th>Part</th><th class="num">Có</th><th class="num">Số câu làm</th><th class="num">Giờ chuẩn</th></tr>' + [5, 6, 7].map(p => '<tr><td><input type="checkbox" data-p="' + p + '"' + (set.parts.includes(p) ? ' checked' : '') + (a[p] ? '' : ' disabled') + '></td><td><b>Part ' + p + '</b><div class="hint" style="margin:0">' + ({ 5: 'Điền câu', 6: 'Điền đoạn văn', 7: 'Đọc hiểu' })[p] + '</div></td><td class="num">' + a[p] + '</td><td class="num"><input type="number" min="1" data-c="' + p + '" value="' + esc(set.cnt[p] || '') + '" placeholder="tất cả" style="width:84px"></td><td class="num">' + STD[p].min + ' phút / ' + STD[p].n + ' câu</td></tr>').join('') + '</table>' +
-          '<div class="hint">Giờ chuẩn TOEIC Reading: 75 phút cho 100 câu (Part 5: 10 phút, Part 6: 10 phút, Part 7: 55 phút). Làm ít câu hơn thì thời gian chia theo tỉ lệ. Part 6, 7 lấy nguyên cả đoạn văn nên số câu có thể nhỉnh hơn số đã nhập.</div>';
+          '<div style="overflow-x:auto"><table class="ptbl"><tr><th></th><th>Part</th><th class="num">Có</th><th class="num">Số câu làm</th><th class="num">Giờ chuẩn (phút / số câu)</th></tr>' + [5, 6, 7].map(p => '<tr><td><input type="checkbox" data-p="' + p + '"' + (set.parts.includes(p) ? ' checked' : '') + (a[p] ? '' : ' disabled') + '></td><td><b>Part ' + p + '</b><div class="hint" style="margin:0">' + ({ 5: 'Điền câu', 6: 'Điền đoạn văn', 7: 'Đọc hiểu' })[p] + '</div></td><td class="num">' + a[p] + '</td><td class="num"><input type="number" min="1" data-c="' + p + '" value="' + esc(set.cnt[p] || '') + '" placeholder="tất cả" style="width:84px"></td><td class="num" style="white-space:nowrap"><input type="number" min="1" max="120" data-pm="' + p + '" value="' + set.pm[p] + '" style="width:64px"> / ' + STD[p].n + '</td></tr>').join('') + '</table></div>' +
+          '<div class="msg info" id="timeLine" style="margin:8px 0 0"></div>' +
+          '<div class="hint">Giờ chuẩn TOEIC Reading: <b>75 phút / 100 câu</b> = Part 5 (30 câu) 10 phút + Part 6 (16 câu) 10 phút + Part 7 (54 câu) 55 phút. Làm cả bài: chọn cả 3 Part. Làm từng phần: chỉ chọn Part đó. Đề có ít / nhiều câu hơn chuẩn thì thời gian chia theo tỉ lệ. Part 6, 7 lấy nguyên cả đoạn văn nên số câu có thể nhỉnh hơn số đã nhập.</div>';
       } else {
         $('#scopeBox').innerHTML = '<div class="row"><label style="margin:0">Số câu</label><input type="number" min="1" id="oCount" value="' + esc(set.count) + '" placeholder="tất cả (' + a.all + ')" style="width:120px"></div><div class="hint">Lấy ngẫu nhiên từ các đề đã chọn; để trống = lấy hết.</div>';
       }
       $$('[data-p]').forEach(c => c.onchange = () => { const p = +c.dataset.p; set.parts = set.parts.filter(x => x !== p); if (c.checked) set.parts.push(p); set.parts.sort(); set.mins = null; save(); paint(); });
       $$('[data-c]').forEach(c => c.oninput = () => { set.cnt[c.dataset.c] = c.value; set.mins = null; save(); paintTime(); });
+      $$('[data-pm]').forEach(c => c.oninput = () => { const v = +c.value; if (v > 0) { set.pm[c.dataset.pm] = v; set.mins = null; save(); paintTime(); } });
       if ($('#oCount')) $('#oCount').oninput = (e) => { set.count = e.target.value; set.mins = null; save(); paintTime(); };
       paintTime();
     };
     const paintTime = () => {
       $('#oLimit').checked = set.limit; $('#limRow').classList.toggle('hide', !set.limit);
       $('#oMins').value = set.mins || stdMins();
+      if ($('#timeLine')) { const tl = timeLine(); $('#timeLine').textContent = tl ? 'Giờ chuẩn: ' + tl + (set.mins ? ' (em đang đặt ' + set.mins + ' phút)' : '') : ''; $('#timeLine').classList.toggle('hide', !tl); }
       $('#limHint').textContent = set.limit ? 'Hết giờ tự nộp bài. Thoát giữa chừng thì đồng hồ dừng, làm tiếp chạy tiếp.' : 'Không giới hạn: đồng hồ đếm lên để em biết mình làm mất bao lâu.';
       const a = avail(), n = set.scope === 'all' ? Math.min(a.all, +set.count || a.all) : set.parts.reduce((s, p) => s + Math.min(a[p], +set.cnt[p] || a[p]), 0);
       $('#sumBox').innerHTML = 'Khoảng <b>' + n + ' câu</b>' + (set.limit ? ', <b>' + ($('#oMins').value || stdMins()) + ' phút</b>' : ', không giới hạn thời gian') + (set.back ? ', được quay lại' : ', không quay lại') + (set.each ? ', hiện đáp án sau mỗi câu' : '') + '.';
@@ -335,6 +351,13 @@
     };
     $$('[data-bk]').forEach(c => c.onchange = () => { pick = $$('[data-bk]').filter(x => x.checked).map(x => x.dataset.bk); set.mins = null; save(); paint(); });
     $$('#segScope button').forEach(b => b.onclick = () => { set.scope = b.dataset.s; set.mins = null; save(); paint(); });
+    $$('[data-pre]').forEach(b => b.onclick = () => {   // chọn nhanh: cả bài Reading / từng Part, giờ chuẩn
+      const v = b.dataset.pre; set.scope = 'parts'; set.cnt = {}; set.mins = null; set.limit = true;
+      set.pm = { 5: STD[5].min, 6: STD[6].min, 7: STD[7].min };
+      set.parts = v === 'all' ? [5, 6, 7] : [+v];
+      const a = avail(); if (!set.parts.some(p => a[p])) toast('Đề đã chọn không có câu ' + (v === 'all' ? 'Part 5/6/7' : 'Part ' + v));
+      save(); paint();
+    });
     $('#oLimit').onchange = (e) => { set.limit = e.target.checked; save(); paintTime(); };
     $('#oMins').oninput = (e) => { set.mins = +e.target.value || null; save(); paintTime(); };
     $('#oStd').onclick = () => { set.mins = null; save(); paintTime(); };
@@ -490,19 +513,76 @@
   function showResult(rec, banks) {
     TAB = 'hist'; lsSet('td.tab', TAB);
     const B = {}; banks.forEach(b => { B[b.id] = b; });
-    const st = rec.st; let filt = 'all';
+    const st = rec.st; let filt = 'all'; RES = { rec, B };
     const draw = () => {
       const list = st.items.map((it, j) => ({ it, j, d: rec.det[j] })).filter(x => filt === 'all' || (filt === 'wrong' && x.d === 0) || (filt === 'blank' && x.d === -1) || (filt === 'bad' && x.d !== 1));
       shell('<div class="card done"><div class="muted">' + esc(rec.title) + ' · ' + fmtTime(rec.at) + ' · làm trong ' + fmtSec(rec.used) + (rec.reason ? ' · ' + esc(rec.reason) : '') + '</div><div class="bigscore">' + rec.score.toFixed(1).replace('.', ',') + '<small>/10</small></div><div class="muted">Đúng <b>' + rec.c + '</b> · Sai <b>' + (rec.n - rec.c - rec.blank) + '</b> · Bỏ trống <b>' + rec.blank + '</b> / ' + rec.n + ' câu</div>' +
         '<div class="ptags">' + Object.keys(rec.parts).sort().map(k => { const p = rec.parts[k], r = p.c / p.n; return '<span class="pill ' + (r >= 0.7 ? 'ok' : r >= 0.5 ? 'warn' : 'bad') + '">' + k + ': ' + p.c + '/' + p.n + '</span>'; }).join('') + '</div>' +
         '<div class="acts" style="margin-top:12px"><button class="btn primary" id="rAgain">↻ Làm lại (trộn mới)</button><button class="btn" id="rBack">Về ngân hàng đề</button></div></div>' +
+        (rec.n - rec.c ? '<div class="card"><div class="row"><h3 style="margin:0;flex:1">🤖 Chữa &amp; phân tích câu sai</h3><button class="btn primary" id="rAI">' + (rec.aiReview ? '↻ Phân tích lại' : 'Nhờ AI chữa ' + (rec.n - rec.c) + ' câu sai / bỏ trống') + '</button></div><div class="hint" style="margin:6px 0 0">AI giải thích từng câu: đáp án đúng, vì sao em chọn sai, kiến thức cần nhớ — rồi tổng kết điểm yếu và cách ôn. Dùng mã Gemini miễn phí.</div><div id="rAIOut">' + (rec.aiReview ? '<div class="aians" style="margin-top:10px">' + md(rec.aiReview.text) + '</div><div class="aimeta">Đã lưu · ' + fmtTime(rec.aiReview.at) + ' · <button class="btn sm" id="rAICopy">Sao chép</button></div>' : '') + '</div></div>' : '') +
         '<div class="card"><div class="row"><h3 style="margin:0;flex:1">Xem lại đề và đáp án</h3><select id="rFilt"><option value="all">Tất cả câu</option><option value="bad">Câu sai + bỏ trống</option><option value="wrong">Chỉ câu sai</option><option value="blank">Chỉ câu bỏ trống</option></select></div>' +
         '<div class="rvlist">' + (list.length ? list.map(x => reviewHtml(B, st, x.it, x.j, x.d)).join('') : '<div class="hint">Không có câu nào.</div>') + '</div></div>');
       $('#rFilt').value = filt; $('#rFilt').onchange = (e) => { filt = e.target.value; draw(); };
       $('#rAgain').onclick = () => { TAB = 'make'; lsSet('td.tab', TAB); jset('td.pick', st.banks); render(); };
       $('#rBack').onclick = () => { TAB = 'banks'; lsSet('td.tab', TAB); render(); };
+      if ($('#rAI')) $('#rAI').onclick = () => aiWrong(rec, B);
+      if ($('#rAICopy')) $('#rAICopy').onclick = () => copy(rec.aiReview.text);
     };
     draw(); window.scrollTo(0, 0);
+  }
+  /** v2.4: một câu (đã làm) thành chữ cho AI: đề, phương án theo đúng thứ tự em thấy, em chọn gì, đáp án đúng */
+  function itemText(B, st, it, j, d, seenG) {
+    const b = B[it.b], q = b && b.questions[it.q]; if (!q) return '';
+    let s = '';
+    const gk = q.g != null ? it.b + ':' + q.g : null;
+    if (gk && !seenG.has(gk) && b.groups && b.groups[q.g]) { seenG.add(gk); s += '[' + (b.groups[q.g].title || 'Đoạn văn') + ']\n' + strip(b.groups[q.g].stem).slice(0, 4000) + '\n\n'; }
+    s += 'Câu ' + (j + 1) + (q.part ? ' (Part ' + q.part + ')' : '') + ': ' + (q.text || strip(q.stem));
+    const a = st.ans[j];
+    if (q.type === 'mc') {
+      const ot = q.optText || q.options.map(strip);
+      s += '\n' + it.perm.map((o, k) => LET[k] + '. ' + ot[o]).join('\n');
+      const L = (o) => LET[it.perm.indexOf(o)];
+      s += '\nEm chọn: ' + (a == null || (Array.isArray(a) && !a.length) ? '(bỏ trống)' : (Array.isArray(a) ? a.map(L).join(', ') : L(a))) + ' · Đáp án đúng: ' + q.correct.map(L).join(', ');
+    } else s += '\nEm điền: ' + q.blanks.map((x, k) => '(' + (k + 1) + ') ' + ((Array.isArray(a) ? a[k] : '') || '—')).join('; ') + ' · Đáp án đúng: ' + q.blanks.map((x, k) => '(' + (k + 1) + ') ' + x.join(' / ')).join('; ');
+    return s;
+  }
+  const WRONG_P = (txt) => 'Đây là các câu sinh viên làm SAI hoặc BỎ TRỐNG trong bài luyện TOEIC Reading. Chữa từng câu, theo đúng thứ tự, mỗi câu một mục:\n### Câu <số> (Part <p>) — Đáp án đúng: <chữ cái>\n- **Vì sao đúng:** …\n- **Vì sao em chọn sai:** (bỏ trống thì ghi mẹo nhận ra đáp án)\n- **Cần nhớ:** điểm ngữ pháp / từ vựng / mẹo, ngắn gọn\n- **Dịch:** câu hỏi (và đáp án đúng) sang tiếng Việt\nNếu thấy đáp án ghi trong đề có vẻ sai, nói rõ. Không lặp lại đề.\n\nCÁC CÂU:\n' + txt;
+  const SUM_P = (txt) => 'Dưới đây là danh sách lỗi của sinh viên trong một bài luyện TOEIC (mỗi dòng: câu, Part, dạng câu hỏi, em chọn / đáp án đúng). Hãy tổng kết ngắn gọn:\n### Tổng kết điểm yếu\nBảng | Điểm kiến thức / dạng câu | Số câu sai | Ghi chú |\n### Kế hoạch ôn tập\n3–5 việc cụ thể nên làm trong tuần tới (kèm số câu / thời gian luyện).\n\nDANH SÁCH:\n' + txt;
+  async function aiWrong(rec, B) {
+    const st = rec.st, out = $('#rAIOut'), btn = $('#rAI'); if (!out) return;
+    const list = st.items.map((it, j) => ({ it, j, d: rec.det[j] })).filter(x => x.d !== 1);
+    if (!list.length) return;
+    btn.disabled = true; out.dataset.live = '1';
+    out.innerHTML = '<div class="aians" style="margin-top:10px" id="rAITx"><span class="muted aicur">AI đang chữa bài</span></div><div class="aimeta" id="rAIMeta"></div>';
+    const tx = () => $('#rAITx'), meta = () => $('#rAIMeta');
+    const N = 12, batches = []; for (let k = 0; k < list.length; k += N) batches.push(list.slice(k, k + N));
+    let all = ''; const t0 = Date.now(); let model = '';
+    const wait = (w) => { const el = tx(); if (el) el.innerHTML = (all ? md(all) : '') + '<p class="muted aicur">' + esc(w) + '</p>'; };
+    try {
+      for (let k = 0; k < batches.length; k++) {
+        const seen = new Set(), txt = batches[k].map(x => itemText(B, st, x.it, x.j, x.d, seen)).filter(Boolean).join('\n\n');
+        if (meta()) meta().textContent = batches.length > 1 ? 'Đang chữa lượt ' + (k + 1) + '/' + batches.length + '…' : '';
+        const prefix = all;
+        const r = await aiAsk('gemini', SYS, WRONG_P(txt), t => { const el = tx(); if (el) el.innerHTML = md(prefix + t) + '<span class="aicur"></span>'; }, wait);
+        all = prefix + r.text + '\n\n'; model = r.model;
+      }
+      if (meta()) meta().textContent = 'Đang tổng kết…';
+      const brief = list.map(x => { const b = B[x.it.b], q = b && b.questions[x.it.q]; if (!q) return ''; const a = st.ans[x.j]; const L = (o) => LET[x.it.perm.indexOf(o)] || '?'; return 'Câu ' + (x.j + 1) + (q.part ? ' Part ' + q.part : '') + ': ' + (q.text || strip(q.stem)).slice(0, 140) + (q.type === 'mc' ? ' | em: ' + (a == null ? 'bỏ trống' : Array.isArray(a) ? a.map(L).join(',') : L(a)) + ' / đúng: ' + q.correct.map(L).join(',') + ' (' + q.correct.map(o => (q.optText || q.options.map(strip))[o]).join(', ').slice(0, 60) + ')' : ''); }).filter(Boolean).join('\n');
+      const prefix = all;
+      const r2 = await aiAsk('gemini', SYS, SUM_P(brief), t => { const el = tx(); if (el) el.innerHTML = md(prefix + t) + '<span class="aicur"></span>'; }, wait);
+      all = prefix + r2.text;
+      tx().innerHTML = md(all);
+      rec.aiReview = { at: Date.now(), text: all.slice(0, 120000), model };
+      try { await DB.put('hist', rec); } catch (e) { /* bỏ qua */ }
+      meta().innerHTML = esc(model) + ' · ' + ((Date.now() - t0) / 1000).toFixed(0) + ' giây · đã lưu cùng kết quả · <button class="btn sm" id="rAICopy2">Sao chép</button>';
+      $('#rAICopy2').onclick = () => copy(all);
+      btn.textContent = '↻ Phân tích lại';
+    } catch (e) {
+      if (e.name === 'AbortError') return; const el = tx(); if (!el) return;
+      if (e.message === 'NOKEY') el.innerHTML = '<div class="msg warn" style="margin:0">Chưa có mã Google Gemini (miễn phí). Vào tab <b>🤖 AI phân tích đề</b> → mục <b>⚙️ Mã AI</b> để thêm mã.</div>';
+      else { el.innerHTML = (all ? md(all) : '') + '<div class="msg bad row" style="margin:8px 0 0"><span style="flex:1;min-width:0">' + esc(e.message) + '</span><button class="btn sm primary" id="rAIRetry">↻ Thử lại</button></div>'; $('#rAIRetry').onclick = () => aiWrong(rec, B); }
+      if (meta()) meta().textContent = '';
+    } finally { btn.disabled = false; }
   }
   function reviewHtml(B, st, it, j, d) {
     const b = B[it.b]; if (!b) return '';
@@ -511,7 +591,7 @@
     let body;
     if (q.type === 'mc') body = '<ol class="vopts">' + it.perm.map((o, k) => { const sel = Array.isArray(a) ? a.includes(o) : a === o; return '<li class="' + (q.correct.includes(o) ? 'ok' : sel ? 'bad' : '') + '"><b>' + LET[k] + '.</b> ' + q.options[o] + (sel ? ' <i class="hint" style="margin:0">← em chọn</i>' : '') + '</li>'; }).join('') + '</ol>';
     else body = '<div>' + q.blanks.map((alts, k) => '(' + (k + 1) + ') em: <b>' + esc((Array.isArray(a) ? a[k] : '') || '—') + '</b> · đúng: ' + esc(alts.join(' / '))).join('<br>') + '</div>';
-    return '<div class="rvq ' + (d === 1 ? 'r1' : d === 0 ? 'r0' : 'r2') + '">' + (gr ? '<details><summary class="hint" style="margin:0">Xem đoạn văn: ' + esc(gr.title || '') + '</summary><div class="ptext">' + (gr.stem || '') + '</div></details>' : '') + '<div class="row" style="gap:6px"><b>Câu ' + (j + 1) + '</b>' + (q.part ? '<span class="pill">Part ' + q.part + '</span>' : '') + '<span class="pill ' + (d === 1 ? 'ok">✔ Đúng' : d === 0 ? 'bad">✘ Sai' : 'warn">Bỏ trống') + '</span><span class="spacer"></span><button class="btn sm" data-ask="' + esc(b.id + ':' + it.q) + '">🤖 Hỏi AI câu này</button></div><div class="qstem">' + q.stem + '</div>' + body + (q.aiWhy ? '<div class="hint aiwhy">🤖 Gợi ý (AI): ' + esc(q.aiWhy) + '</div>' : '') + '</div>';
+    return '<div class="rvq ' + (d === 1 ? 'r1' : d === 0 ? 'r0' : 'r2') + '" data-j="' + j + '">' + (gr ? '<details><summary class="hint" style="margin:0">Xem đoạn văn: ' + esc(gr.title || '') + '</summary><div class="ptext">' + (gr.stem || '') + '</div></details>' : '') + '<div class="row" style="gap:6px"><b>Câu ' + (j + 1) + '</b>' + (q.part ? '<span class="pill">Part ' + q.part + '</span>' : '') + '<span class="pill ' + (d === 1 ? 'ok">✔ Đúng' : d === 0 ? 'bad">✘ Sai' : 'warn">Bỏ trống') + '</span><span class="spacer"></span><button class="btn sm" data-ask="' + esc(b.id + ':' + it.q) + '">🤖 Hỏi AI câu này</button></div><div class="qstem">' + q.stem + '</div>' + body + (q.aiWhy ? '<div class="hint aiwhy">🤖 Gợi ý (AI): ' + esc(q.aiWhy) + '</div>' : '') + '</div>';
   }
   async function renderHist() {
     let hs = []; try { hs = (await DB.all('hist')).sort((a, b) => b.at - a.at); } catch (e) { /* bỏ qua */ }
@@ -520,8 +600,25 @@
     $$('[data-h]').forEach(btn => btn.onclick = () => { const h = hs.find(x => x.id === btn.dataset.h); const banks = h.st.banks.map(id => BANKS.find(b => b.id === id)).filter(Boolean); if (banks.length < h.st.banks.length) toast('Một số đề của bài này đã bị xóa'); showResult(h, banks); });
     $$('[data-hd]').forEach(btn => btn.onclick = async () => { if (confirm('Xóa kết quả này?')) { await DB.del('hist', btn.dataset.hd); render(); } });
   }
+  /** v2.4: "Hỏi AI câu này" ở trang kết quả: trả lời ngay dưới câu đó (kèm em chọn gì), có nút Thử lại */
+  let RES = null;
+  async function askInline(box, B, st, it, j, d) {
+    let out = box.querySelector('.inask'); if (!out) { out = document.createElement('div'); out.className = 'inask card'; out.style.cssText = 'margin:10px 0 0;background:var(--soft)'; box.appendChild(out); }
+    out.innerHTML = '<div class="aians"><span class="muted aicur">AI đang giải thích</span></div>';
+    const tx = out.firstChild;
+    try {
+      const r = await aiAsk('gemini', SYS, WRONG_P(itemText(B, st, it, j, d, new Set())).replace('Đây là các câu sinh viên làm SAI hoặc BỎ TRỐNG', 'Đây là một câu trong bài luyện của sinh viên (có thể đúng, sai hoặc bỏ trống)'), t => { tx.innerHTML = md(t) + '<span class="aicur"></span>'; }, w => { tx.innerHTML = '<span class="muted aicur">' + esc(w) + '</span>'; });
+      tx.innerHTML = md(r.text);
+    } catch (e) {
+      if (e.name === 'AbortError') return;
+      tx.innerHTML = e.message === 'NOKEY' ? '<div class="msg warn" style="margin:0">Chưa có mã Google Gemini (miễn phí). Vào tab <b>🤖 AI phân tích đề</b> → mục <b>⚙️ Mã AI</b> để thêm mã.</div>' : '<div class="msg bad row" style="margin:0"><span style="flex:1;min-width:0">' + esc(e.message) + '</span><button class="btn sm primary">↻ Thử lại</button></div>';
+      const rb = tx.querySelector('button'); if (rb) rb.onclick = () => askInline(box, B, st, it, j, d);
+    }
+  }
   document.addEventListener('click', (e) => {
     const b = e.target.closest('[data-ask]'); if (!b) return;
+    const box = b.closest('.rvq');
+    if (box && RES) { const j = +box.dataset.j; askInline(box, RES.B, RES.rec.st, RES.rec.st.items[j], j, RES.rec.det[j]); return; }
     const [bid, qi] = b.dataset.ask.split(':'); lsSet('td.aiBank', bid); jset('td.aiAskQ', { b: bid, q: +qi }); TAB = 'ai'; lsSet('td.tab', TAB); render(); window.scrollTo(0, 0);
   });
 

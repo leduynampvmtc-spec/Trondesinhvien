@@ -665,6 +665,7 @@
       '<div class="ptags">' + Object.keys(r.parts).sort().map(p => '<span class="pill ' + (r.parts[p].c / r.parts[p].n >= 0.7 ? 'ok' : r.parts[p].c / r.parts[p].n >= 0.5 ? 'warn' : 'bad') + '">Part ' + p + ': ' + r.parts[p].c + '/' + r.parts[p].n + '</span>').join('') + '</div>' +
       (r.noKey ? '<div class="msg warn">' + r.noKey + ' câu chưa có đáp án trong bộ đề nên không chấm (bấm Sửa đáp án ở bộ đề để bổ sung).</div>' : '') +
       '<div class="acts" style="margin-top:14px"><button class="btn primary" id="rRev">🔍 Xem lại từng trang với đáp án</button><button class="btn" id="rAgain">↻ Làm lại</button></div></div>' +
+      (r.n - r.c > 0 && window.QuizGemini ? '<div class="card"><div class="row" style="gap:8px;flex-wrap:wrap"><h3 style="margin:0;flex:1;min-width:200px">🤖 Chữa &amp; phân tích câu sai</h3><button class="btn primary" id="rAI">' + (r.aiReview ? '↻ Phân tích lại' : 'Nhờ AI chữa ' + Math.min(50, r.n - r.c) + ' câu sai / bỏ trống') + '</button></div><div class="hint" style="margin:6px 0 0">AI xem trang đề của từng câu, giải thích đáp án đúng, vì sao em chọn sai, kiến thức cần nhớ, rồi tổng kết điểm yếu theo Part. Phần Nghe không có lời thoại nên AI chỉ dựa vào câu hỏi / hình in trên đề. Dùng mã Gemini miễn phí (cùng mã với Sổ từ vựng).</div><div id="rAIOut">' + (r.aiReview ? '<div class="aians" style="margin-top:10px">' + QuizGemini.md(r.aiReview.text) + '</div><div class="aimeta">Đã lưu · ' + fmtTime(r.aiReview.at) + '</div>' : '') + '</div></div>' : '') +
       '<div class="card review"><h3 style="margin-top:0">Đáp án chi tiết</h3><div class="hint">Vòng xanh = đáp án đúng; vòng đỏ = em chọn sai. Bấm vào một câu để mở trang đề của câu đó.</div>' +
       ['L', 'R'].filter(k => qs.some(q => q.skill === k)).map(k => '<div class="shpart">' + (k === 'L' ? 'Listening' : 'Reading') + '</div><div class="revgrid">' + qs.filter(q => q.skill === k).map(q => {
         const a = r.answers[q.num];
@@ -680,7 +681,64 @@
     $('#rRev').onclick = () => review(null);
     $('#rAgain').onclick = () => askStart(set, r.mode === 'exam' ? 'exam' : 'practice');
     $$('.rv').forEach(el => el.onclick = () => review(+el.dataset.n));
+    if ($('#rAI')) $('#rAI').onclick = () => aiWrong(set, r, qs);
     window.scrollTo(0, 0);
+  }
+  /* ---------- v2.4: AI chữa câu sai (gửi ảnh trang đề của các câu sai cho Gemini) ---------- */
+  const AI_SYS = 'Bạn là giáo viên tiếng Anh, chuyên luyện thi TOEIC cho sinh viên cao đẳng Việt Nam (trình độ A2–B1). Luôn trả lời bằng tiếng Việt, rõ ràng, dùng Markdown đơn giản (### tiêu đề, gạch đầu dòng, bảng | khi cần, **in đậm**). Không bịa: không chắc thì nói rõ là không chắc.';
+  async function pageB64(id) {
+    const u = await blobUrl(id); const b = await (await fetch(u)).blob();
+    return await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res({ mime: b.type || 'image/jpeg', data: String(fr.result).split(',')[1] }); fr.onerror = () => rej(fr.error); fr.readAsDataURL(b); });
+  }
+  async function aiWrong(set, r, qs) {
+    const out = $('#rAIOut'), btn = $('#rAI'); if (!out) return;
+    const G = QuizGemini, md = G.md;
+    const wrong = qs.filter(q => q.correct.length && !(r.answers[q.num] != null && q.correct.includes(r.answers[q.num]))).sort((a, b) => a.num - b.num);
+    // câu đã chọn mà sai được chữa trước, câu bỏ trống sau; tối đa 50 câu một lần
+    const todo = wrong.filter(q => r.answers[q.num] != null).concat(wrong.filter(q => r.answers[q.num] == null)).slice(0, 50).sort((a, b) => a.num - b.num);
+    // gom theo trang: mỗi lượt tối đa 3 trang, 15 câu
+    const batches = []; let cur = null;
+    todo.forEach(q => {
+      const pg = q.page != null && q.part !== 2 ? q.page : null;   // Part 2 không in gì trên đề
+      if (!cur || cur.qs.length >= 15 || (pg != null && !cur.pages.includes(pg) && cur.pages.length >= 3)) { cur = { qs: [], pages: [] }; batches.push(cur); }
+      cur.qs.push(q); if (pg != null && !cur.pages.includes(pg)) cur.pages.push(pg);
+    });
+    const line = (q) => { const a = r.answers[q.num]; return 'Câu ' + q.num + ' (Part ' + q.part + (q.skill === 'L' ? ', phần Nghe' : '') + '): em chọn ' + (a == null ? '(bỏ trống)' : LET[a]) + ' · đáp án đúng ' + q.correct.map(d => LET[d]).join(', '); };
+    btn.disabled = true;
+    out.innerHTML = '<div class="aians" style="margin-top:10px" id="rAITx"><span class="muted aicur">AI đang xem trang đề và chữa bài</span></div><div class="aimeta" id="rAIMeta"></div>';
+    const tx = () => $('#rAITx'), meta = () => $('#rAIMeta');
+    let all = wrong.length > todo.length ? '> Bài có ' + wrong.length + ' câu sai / bỏ trống — AI chữa 50 câu (ưu tiên câu em đã chọn mà sai). Các câu còn lại em xem ở 🔍 Xem lại từng trang.\n\n' : '';
+    const t0 = Date.now(); let model = '';
+    const wait = (w) => { const el = tx(); if (el) el.innerHTML = (all ? md(all) : '') + '<p class="muted aicur">' + G.esc(w) + '</p>'; };
+    try {
+      for (let k = 0; k < batches.length; k++) {
+        const bt = batches[k];
+        if (meta()) meta().textContent = 'Đang chữa lượt ' + (k + 1) + '/' + batches.length + '…';
+        const imgs = [];
+        for (const pi of bt.pages) { const pg = set.book.pages[pi]; if (pg && pg.id) { try { const x = await pageB64(pg.id); imgs.push({ inline_data: { mime_type: x.mime, data: x.data } }); } catch (e) { /* trang mất: bỏ qua */ } } }
+        const prompt = 'Các ảnh (nếu có) là trang đề TOEIC chứa những câu dưới đây. Sinh viên làm SAI hoặc BỎ TRỐNG các câu này. Chữa từng câu theo thứ tự, mỗi câu một mục:\n### Câu <số> (Part <p>) — Đáp án đúng: <chữ cái>\n- **Vì sao đúng:** …\n- **Vì sao em chọn sai:** (bỏ trống thì nêu mẹo nhận ra đáp án)\n- **Cần nhớ:** điểm ngữ pháp / từ vựng / mẹo, ngắn gọn\nVới câu phần Nghe: không có lời thoại, chỉ dựa vào hình / câu hỏi in trên trang để gợi ý từ khóa cần nghe và bẫy thường gặp; Part 2 không in gì thì chỉ nêu mẹo ngắn cho dạng câu. Nếu không đọc được câu trên ảnh, nói rõ. Không chép lại cả đoạn văn.\n\nCÁC CÂU:\n' + bt.qs.map(line).join('\n');
+        const prefix = all;
+        const res = await G.ask(AI_SYS, [{ text: prompt }].concat(imgs), t => { const el = tx(); if (el) el.innerHTML = md(prefix + t) + '<span class="aicur"></span>'; }, wait);
+        all = prefix + res.text + '\n\n'; model = res.model;
+      }
+      if (meta()) meta().textContent = 'Đang tổng kết…';
+      const byPart = {}; wrong.forEach(q => { byPart[q.part] = (byPart[q.part] || 0) + 1; });
+      const sum = 'Kết quả bài luyện TOEIC: ' + Object.keys(r.parts).sort().map(p => 'Part ' + p + ' đúng ' + r.parts[p].c + '/' + r.parts[p].n).join('; ') + '.\nDưới đây là phần chữa từng câu sai. Hãy tổng kết ngắn gọn:\n### Tổng kết điểm yếu\nBảng | Part / dạng câu | Số câu sai | Lỗi thường gặp |\n### Kế hoạch ôn tập\n3–5 việc cụ thể nên làm trong tuần tới.\n\nPHẦN CHỮA:\n' + all.slice(0, 30000);
+      const prefix = all;
+      const r2 = await G.ask(AI_SYS, sum, t => { const el = tx(); if (el) el.innerHTML = md(prefix + t) + '<span class="aicur"></span>'; }, wait);
+      all = prefix + r2.text;
+      tx().innerHTML = md(all);
+      r.aiReview = { at: Date.now(), text: all.slice(0, 120000), model };
+      try { await DB.put('hist', r); } catch (e) { /* bỏ qua */ }
+      meta().innerHTML = G.esc(model) + ' · ' + ((Date.now() - t0) / 1000).toFixed(0) + ' giây · đã lưu cùng kết quả · <button class="btn sm" id="rAICopy">Sao chép</button>';
+      $('#rAICopy').onclick = () => { (navigator.clipboard ? navigator.clipboard.writeText(all) : Promise.reject()).then(() => toast('Đã sao chép', 'ok'), () => toast('Không sao chép được')); };
+      btn.textContent = '↻ Phân tích lại';
+    } catch (e) {
+      if (e.name === 'AbortError') return; const el = tx(); if (!el) return;
+      if (e.message === 'NOKEY') el.innerHTML = '<div class="msg warn" style="margin:0">Chưa có mã Google Gemini (miễn phí). Mở <b>Sổ từ vựng</b> → tab Hỏi AI → <b>⚙️ Mã AI</b> (hoặc Trộn đề → tab AI) để thêm mã, rồi bấm lại.</div>';
+      else { el.innerHTML = (all ? md(all) : '') + '<div class="msg bad row" style="margin:8px 0 0"><span style="flex:1;min-width:0">' + G.esc(e.message) + '</span><button class="btn sm primary" id="rAIRetry">↻ Thử lại</button></div>'; $('#rAIRetry').onclick = () => aiWrong(set, r, qs); }
+      if (meta()) meta().textContent = '';
+    } finally { btn.disabled = false; }
   }
   async function showHist(s) {
     const hs = (await DB.all('hist')).filter(h => h.setId === s.id).sort((a, b) => b.at - a.at);
