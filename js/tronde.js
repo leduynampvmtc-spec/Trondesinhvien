@@ -550,7 +550,7 @@
     return 'Không gọi được AI (lỗi ' + st + ').';
   }
   let aiCtl = null;
-  async function aiAsk(p, sys, prompt, onText) {
+  async function aiAsk(p, sys, prompt, onText, onWait) {
     const key = AI[p].getKey(); if (!key) throw new Error('NOKEY');
     if (aiCtl) aiCtl.abort(); const ctl = aiCtl = new AbortController();
     const readSSE = async (r, pick) => {
@@ -564,6 +564,10 @@
     const net = (e) => { if (e.name === 'AbortError') throw e; throw new Error('Không kết nối được ' + AI[p].name + ' (mất mạng, hoặc dịch vụ không cho gọi từ trình duyệt).'); };
     const models = await gemModels(key); let last = '';
     const pref = lsGet('td.gemModel'); const order = pref && models.includes(pref) ? [pref].concat(models.filter(m => m !== pref)) : models;
+    // v2.4: máy chủ bận (lỗi 5xx / 429) → thử mẫu AI khác, rồi tự đợi và hỏi lại (tối đa 3 vòng)
+    for (let round = 0; round < 3; round++) {
+    let busy = false;
+    if (round) { onWait && onWait('Máy chủ AI đang bận — tự thử lại lần ' + (round + 1) + '/3…'); await new Promise((res, rej) => { const tm = setTimeout(res, round * 4000); ctl.signal.addEventListener('abort', () => { clearTimeout(tm); rej(Object.assign(new Error('abort'), { name: 'AbortError' })); }, { once: true }); }); }
     for (const m of order) {
       for (const think of (lsGet('td.gemNoThink') === '1' ? [false] : [true, false])) {
         const gc = { temperature: 0.3, maxOutputTokens: Array.isArray(prompt) ? 32768 : 8192 }; if (think) gc.thinkingConfig = { thinkingLevel: 'low' };
@@ -572,6 +576,7 @@
           const t = await r.text().catch(() => ''); last = aiErr(p, r.status, t);
           if (r.status === 400 && think && /thinking/i.test(t)) { lsSet('td.gemNoThink', '1'); continue; }
           if (r.status === 404 || (r.status === 400 && /model/i.test(t) && !/API key/i.test(t))) break;
+          if (r.status >= 500 || r.status === 429) { busy = true; break; }   // mẫu này đang bận → thử mẫu khác
           throw new Error(last);
         }
         lsSet('td.gemModel', m);
@@ -579,6 +584,8 @@
         if (!out) throw new Error('AI không trả lời (có thể nội dung bị chặn). Thử lại.');
         return { text: out, model: m };
       }
+    }
+    if (!busy) break;
     }
     throw new Error(last || 'Không tìm thấy mẫu AI phù hợp cho mã này.');
   }
@@ -687,7 +694,7 @@
           if (act === 'analyze' && txt.length > 60000) { txt = txt.slice(0, 60000); all += '> Đề dài, AI chỉ đọc phần đầu (khoảng 60.000 ký tự).\n\n'; }
           const head = batches.length > 1 ? '\n\n## Câu ' + s + '–' + e + '\n\n' : '';
           const prefix = all + head;
-          const r = await aiAsk(prov, SYS, A.p(txt), t => { const el = $('#aTx'); if (el) el.innerHTML = md(prefix + t) + '<span class="aicur"></span>'; });
+          const r = await aiAsk(prov, SYS, A.p(txt), t => { const el = $('#aTx'); if (el) el.innerHTML = md(prefix + t) + '<span class="aicur"></span>'; }, w => { const el = $('#aTx'); if (el) el.innerHTML = (prefix ? md(prefix) : '') + '<span class="muted aicur">' + esc(w) + '</span>'; });
           all = prefix + r.text; model = r.model;
           if (batches.length > 1 && $('#aMeta')) $('#aMeta').textContent = 'Xong ' + (k + 1) + '/' + batches.length + ' lượt…';
         }
@@ -698,7 +705,10 @@
       } catch (e) {
         if (e.name === 'AbortError') return; const el = $('#aTx'); if (!el) return;
         if (e.message === 'NOKEY') { el.innerHTML = '<div class="msg warn" style="margin:0">Chưa có mã ' + AI[prov].name + '. Mở mục <b>⚙️ Mã AI</b> bên dưới để thêm mã.</div>'; const s = $('#aiset'); if (s) { s.open = true; s.scrollIntoView({ behavior: 'smooth' }); } }
-        else el.innerHTML = (all ? md(all) : '') + '<div class="msg bad" style="margin:8px 0 0">' + esc(e.message) + '</div>';
+        else {
+          el.innerHTML = (all ? md(all) : '') + '<div class="msg bad row" style="margin:8px 0 0"><span style="flex:1;min-width:0">' + esc(e.message) + '</span><button class="btn sm primary" id="aRetry">↻ Thử lại</button></div>';
+          $('#aRetry').onclick = () => runAct(act, oneQ);   // v2.4: hỏi lại ngay, khỏi quay về bài làm
+        }
       }
     };
     paint(); renderKeyState();
