@@ -77,7 +77,8 @@ jobs:
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-permission android:name="android.permission.INTERNET" />
-              <queries><intent><action android:name="android.intent.action.TTS_SERVICE" /></intent></queries>
+              <uses-permission android:name="android.permission.RECORD_AUDIO" />
+              <queries><intent><action android:name="android.intent.action.TTS_SERVICE" /></intent><intent><action android:name="android.speech.RecognitionService" /></intent></queries>
               <application android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:theme="@style/AppTheme" android:usesCleartextTraffic="false">
                   <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode">
                       <intent-filter>
@@ -112,6 +113,12 @@ jobs:
           import android.os.Build;
           import android.os.Bundle;
           import android.speech.tts.TextToSpeech;
+          import android.speech.RecognitionListener;
+          import android.speech.RecognizerIntent;
+          import android.speech.SpeechRecognizer;
+          import org.json.JSONArray;
+          import org.json.JSONObject;
+          import java.util.ArrayList;
           import java.util.Locale;
           import android.view.WindowManager;
           import android.webkit.*;
@@ -151,6 +158,47 @@ jobs:
                   @JavascriptInterface public void install() {
                       runOnUiThread(() -> { try { startActivity(new Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)); } catch (Exception e) { try { startActivity(new Intent("com.android.settings.TTS_SETTINGS")); } catch (Exception e2) { } } });
                   }
+              }
+              /** v2.5: nhận giọng nói bằng dịch vụ của máy. Trang web gọi window.AndroidSTT.start("vi-VN"); kết quả trả về window.__stt */
+              SpeechRecognizer rec; String sttPendLang;
+              void js(String code) { runOnUiThread(() -> { try { web.evaluateJavascript(code, null); } catch (Exception e) { } }); }
+              void sttSend(String fn, Object arg) { js("window.__stt&&window.__stt." + fn + "(" + JSONObject.quote(String.valueOf(arg)) + ")"); }
+              void sttStart(String lang) {
+                  runOnUiThread(() -> {
+                      try {
+                          if (rec != null) { try { rec.destroy(); } catch (Exception e) { } }
+                          rec = SpeechRecognizer.createSpeechRecognizer(MainActivity.this);
+                          rec.setRecognitionListener(new RecognitionListener() {
+                              public void onReadyForSpeech(Bundle p) { sttSend("ready", ""); }
+                              public void onBeginningOfSpeech() { }
+                              public void onRmsChanged(float v) { }
+                              public void onBufferReceived(byte[] b) { }
+                              public void onEndOfSpeech() { }
+                              public void onEvent(int t, Bundle p) { }
+                              public void onError(int e) { sttSend("err", e); }
+                              public void onPartialResults(Bundle r) { ArrayList<String> a = r.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION); if (a != null && !a.isEmpty()) sttSend("part", a.get(0)); }
+                              public void onResults(Bundle r) { ArrayList<String> a = r.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION); sttSend("res", new JSONArray(a == null ? new ArrayList<String>() : a).toString()); }
+                          });
+                          Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                          i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                          i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang); i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang);
+                          i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true); i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5);
+                          rec.startListening(i);
+                      } catch (Exception e) { sttSend("err", -1); }
+                  });
+              }
+              class SttBridge {
+                  @JavascriptInterface public boolean available() { try { return SpeechRecognizer.isRecognitionAvailable(MainActivity.this); } catch (Exception e) { return false; } }
+                  @JavascriptInterface public boolean start(String lang) {
+                      if (!available()) return false;
+                      if (lang == null || lang.isEmpty()) lang = "vi-VN";
+                      if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                          sttPendLang = lang; final String[] perm = {Manifest.permission.RECORD_AUDIO};
+                          runOnUiThread(() -> requestPermissions(perm, 9)); return true;
+                      }
+                      sttStart(lang); return true;
+                  }
+                  @JavascriptInterface public void stop() { runOnUiThread(() -> { try { if (rec != null) rec.stopListening(); } catch (Exception e) { } }); }
               }
               static final String LOCAL = "https://appassets.androidplatform.net/assets/app/";
               static final HashMap<String, String> MIME = new HashMap<>();
@@ -223,6 +271,7 @@ jobs:
                   });
                   tts = new TextToSpeech(this, this);
                   web.addJavascriptInterface(new TtsBridge(), "AndroidTTS");
+                  web.addJavascriptInterface(new SttBridge(), "AndroidSTT");
                   setContentView(web);
                   getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                   Uri data = getIntent() != null ? getIntent().getData() : null;
@@ -237,6 +286,7 @@ jobs:
               }
               @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) {
                   if (code == 7 && pendingPerm != null) { if (r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED) pendingPerm.grant(pendingPerm.getResources()); else pendingPerm.deny(); pendingPerm = null; }
+                  if (code == 9) { if (r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED && sttPendLang != null) sttStart(sttPendLang); else sttSend("err", 9); sttPendLang = null; }
               }
               @Override protected void onActivityResult(int code, int res, Intent data) {
                   if (code == 8 && fileCb != null) {
@@ -249,7 +299,7 @@ jobs:
                   } else super.onActivityResult(code, res, data);
               }
               @Override protected void onSaveInstanceState(Bundle o) { super.onSaveInstanceState(o); web.saveState(o); }
-              @Override protected void onDestroy() { try { if (tts != null) tts.shutdown(); } catch (Exception e) { } super.onDestroy(); }
+              @Override protected void onDestroy() { try { if (tts != null) tts.shutdown(); } catch (Exception e) { } try { if (rec != null) rec.destroy(); } catch (Exception e) { } super.onDestroy(); }
               @Override public void onBackPressed() { if (web.canGoBack()) web.goBack(); else super.onBackPressed(); }
           }
           EOF
