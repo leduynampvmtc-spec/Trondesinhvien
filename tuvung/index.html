@@ -323,6 +323,19 @@ function speak(t,lang){
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 let REC=null;
 function listen(lang,onPart){
+  // App Android: dùng dịch vụ nhận giọng nói của máy qua cầu nối AndroidSTT
+  if(window.AndroidTTS){
+    return new Promise((res,rej)=>{
+      let ok=false;try{ok=!!(window.AndroidSTT&&AndroidSTT.available())}catch(e){}
+      if(!ok){rej(new Error('NOSR'));return}
+      const done=()=>{REC=null;window.__stt=null};
+      REC={stop(){try{AndroidSTT.stop()}catch(e){}},abort(){try{AndroidSTT.stop()}catch(e){}done();rej(Object.assign(new Error('abort'),{name:'AbortError'}))}};
+      window.__stt={ready(){},part(t){onPart&&onPart(t)},
+        res(j){let a=[];try{a=JSON.parse(j)}catch(e){}done();res({text:String(a[0]||'').trim(),alts:a})},
+        err(c){done();c=+c;rej(new Error(c===9||c===3?'MICDENY':c===6||c===7?'NOSPEECH':c===2||c===4?'NET':'SR'+c))}};
+      try{try{AndroidTTS.stop()}catch(e){}if(!AndroidSTT.start(lang)){done();rej(new Error('NOSR'))}}catch(e){done();rej(new Error('NOSR'))}
+    });
+  }
   return new Promise((res,rej)=>{
     if(!SR){rej(new Error('NOSR'));return}
     try{if(REC)REC.abort()}catch(e){}
@@ -334,7 +347,7 @@ function listen(lang,onPart){
     try{try{speechSynthesis.cancel()}catch(e){}r.start()}catch(e){rej(e)}
   });
 }
-function micErr(e){return e.message==='NOSR'?(window.AndroidTTS?'App Android chưa nghe được trực tiếp: hãy bấm biểu tượng 🎤 trên bàn phím điện thoại để nói, hoặc mở bản web bằng Chrome.':'Trình duyệt này chưa hỗ trợ nói. Hãy dùng Chrome (Android, máy tính) hoặc Safari (iPhone), hoặc bấm 🎤 trên bàn phím.'):e.message==='MICDENY'?'Chưa cho phép dùng micro. Hãy cho phép micro cho trang này rồi thử lại.':e.message==='NOSPEECH'?'Không nghe thấy gì, em thử nói lại nhé.':'Không nhận được giọng nói ('+e.message+').'}
+function micErr(e){return e.message==='NOSR'?(window.AndroidTTS?(window.AndroidSTT?'Máy này chưa có dịch vụ nhận giọng nói (máy Huawei không có ứng dụng Google). Em bấm biểu tượng 🎤 trên bàn phím điện thoại để nói vào ô hỏi, hoặc cài ứng dụng Google / Gboard.':'Bản app này chưa nghe được trực tiếp: tải bản APK mới, hoặc bấm 🎤 trên bàn phím điện thoại để nói.'):'Trình duyệt này chưa hỗ trợ nói. Hãy dùng Chrome (Android, máy tính) hoặc Safari (iPhone), hoặc bấm 🎤 trên bàn phím.'):e.message==='MICDENY'?(window.AndroidTTS?'App chưa được dùng micro. Vào Cài đặt › Ứng dụng › Tự học TOEIC › Quyền › Micro → Cho phép, rồi thử lại.':'Chưa cho phép dùng micro. Hãy cho phép micro cho trang này rồi thử lại.'):e.message==='NET'?'Nhận giọng nói cần có mạng. Kiểm tra kết nối rồi thử lại.':e.message==='NOSPEECH'?'Không nghe thấy gì, em thử nói lại nhé.':'Không nhận được giọng nói ('+e.message+').'}
 // đọc câu trả lời (bỏ ký hiệu Markdown), xong thì gọi done
 function speakLong(text,done){
   const t=String(text).replace(/[#*`|>_]/g,' ').replace(/\/[^/\n]{2,40}\//g,' ').replace(/\s+/g,' ').trim().slice(0,1200);
