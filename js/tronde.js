@@ -540,7 +540,7 @@
     const DCH = !!window.QuizDich;
     $('#qcard').innerHTML = (gr ? '<details class="card passage" open><summary><b>' + esc(gr.title || 'Đoạn văn') + '</b> <span class="hint" style="margin:0">(bấm để thu gọn)</span></summary><div class="ptext">' + (gr.stem || '') + '</div>' +
         (DCH ? '<div class="trbar"><button class="btn sm" id="trP"></button><button class="btn sm" id="trPh" hidden>🖍 Tô từ mới</button></div><div class="trbox" id="trPbox" hidden></div>' : '') + '</details>' : '') +
-      '<div class="card qc"><div class="row" style="gap:6px;margin-bottom:6px"><b>Câu ' + (k + 1) + ' / ' + st.items.length + '</b>' + (q.part ? '<span class="pill">Part ' + q.part + '</span>' : '') + '</div><div class="qstem">' + q.stem + '</div>' + body + check + fb +
+      '<div class="card qc"><div class="row" style="gap:6px;margin-bottom:6px"><b>Câu ' + (k + 1) + ' / ' + st.items.length + '</b>' + (q.part ? '<span class="pill">Part ' + q.part + '</span>' : '') + '<span class="spacer"></span><button class="btn sm flbtn' + (st.flag && st.flag[k] ? ' on' : '') + '" id="xFlag" title="Đánh dấu câu chưa chắc để xem lại">' + (st.flag && st.flag[k] ? '⭐ Đã đánh dấu' : '☆ Chưa chắc') + '</button></div><div class="qstem">' + q.stem + '</div>' + body + check + fb +
       (DCH ? '<div class="trbar"><button class="btn sm" id="trQ"></button><button class="btn sm" id="trQh" hidden>🖍 Tô từ mới</button></div><div class="trbox" id="trQbox" hidden></div>' : '') + '</div>';
     if (DCH) {
       const ask = (sys, pr, onWait) => aiAsk('gemini', sys, pr, null, onWait).then(r => r.text);
@@ -554,6 +554,7 @@
       else { st.ans[k] = o; if (st.each) st.locked[k] = true; }
       saveCur(); show(); paintPal();
     });
+    $('#xFlag').onclick = () => { st.flag = st.flag || {}; if (st.flag[k]) delete st.flag[k]; else st.flag[k] = 1; saveCur(); show(); };
     $$('[data-f]').forEach(inp => inp.oninput = () => { const g = Array.isArray(st.ans[k]) ? st.ans[k] : []; g[+inp.dataset.f] = inp.value; st.ans[k] = g; saveCur(); paintPal(); });
     if ($('#xCheck')) $('#xCheck').onclick = () => { if (!answered(k)) return toast('Em chưa trả lời câu này'); st.locked[k] = true; saveCur(); show(); };
     $('#xPrev').disabled = !st.back || k === 0;
@@ -565,7 +566,7 @@
   }
   function paintPal() {
     const el = $('#pal'); if (!el || !P) return; const st = P.st;
-    el.innerHTML = st.items.map((it, j) => { let cls = answered(j) ? ' ans' : ''; if (st.locked[j]) cls = isRight(it, st.ans[j]) ? ' ok' : ' bad'; return '<button class="pb' + cls + (j === st.i ? ' cur' : '') + '" data-j="' + j + '">' + (j + 1) + '</button>'; }).join('');
+    el.innerHTML = st.items.map((it, j) => { let cls = answered(j) ? ' ans' : ''; if (st.locked[j]) cls = isRight(it, st.ans[j]) ? ' ok' : ' bad'; return '<button class="pb' + cls + (j === st.i ? ' cur' : '') + (st.flag && st.flag[j] ? ' flg' : '') + '" data-j="' + j + '">' + (j + 1) + '</button>'; }).join('');
     $$('.pb', el).forEach(b => b.onclick = () => go(+b.dataset.j));
     const n = st.items.length, c = st.items.filter((_, j) => answered(j)).length; $('#qpos').textContent = 'Đã làm ' + c + '/' + n; $('#progbar').style.width = (c / n * 100) + '%';
   }
@@ -582,6 +583,16 @@
     const rec = { id: st.id, title: st.title, at: Date.now(), used: st.used, reason, st, det, c: res.c, n: res.n, blank: res.blank, parts: res.parts, score: Math.round(res.c / res.n * 100) / 10 };
     try { await DB.put('hist', rec); } catch (e) { toast('Không lưu được kết quả'); }
     jset('td.cur', null);
+    if (window.QP) { try {
+      QP.hit(st.items.filter((_, j) => answered(j)).length);
+      st.items.forEach((it, j) => {
+        const q = itemQ(it), b = P.banks[it.b]; if (!q || q.type !== 'mc' || q.correct.length !== 1) return;
+        const id = 'td:' + it.b + ':' + it.q;
+        if (det[j] === 1) { QP.right(id); return; }
+        const gr = q.g != null && b && b.groups ? b.groups[q.g] : null;
+        QP.addWrong({ id, src: 'Trộn đề · ' + (b ? b.name : '') + (q.part ? ' · Part ' + q.part : ''), q: q.text || strip(q.stem), ctx: gr ? (gr.title ? gr.title + '\n\n' : '') + strip(gr.stem).slice(0, 4000) : '', opts: (q.optText || q.options.map(strip)).slice(), a: q.correct[0], e: '' });
+      });
+    } catch (e) { /* bỏ qua */ } }
     const banks = Object.values(P.banks); stopPlay();
     showResult(rec, banks);
   }
@@ -592,14 +603,17 @@
     const B = {}; banks.forEach(b => { B[b.id] = b; });
     const st = rec.st; let filt = 'all'; RES = { rec, B };
     const draw = () => {
-      const list = st.items.map((it, j) => ({ it, j, d: rec.det[j] })).filter(x => filt === 'all' || (filt === 'wrong' && x.d === 0) || (filt === 'blank' && x.d === -1) || (filt === 'bad' && x.d !== 1));
+      const list = st.items.map((it, j) => ({ it, j, d: rec.det[j] })).filter(x => filt === 'all' || (filt === 'wrong' && x.d === 0) || (filt === 'blank' && x.d === -1) || (filt === 'bad' && x.d !== 1) || (filt === 'flag' && st.flag && st.flag[x.j]));
       shell('<div class="card done"><div class="muted">' + esc(rec.title) + ' · ' + fmtTime(rec.at) + ' · làm trong ' + fmtSec(rec.used) + (rec.reason ? ' · ' + esc(rec.reason) : '') + '</div><div class="bigscore">' + rec.score.toFixed(1).replace('.', ',') + '<small>/10</small></div><div class="muted">Đúng <b>' + rec.c + '</b> · Sai <b>' + (rec.n - rec.c - rec.blank) + '</b> · Bỏ trống <b>' + rec.blank + '</b> / ' + rec.n + ' câu</div>' +
         '<div class="ptags">' + Object.keys(rec.parts).sort().map(k => { const p = rec.parts[k], r = p.c / p.n; return '<span class="pill ' + (r >= 0.7 ? 'ok' : r >= 0.5 ? 'warn' : 'bad') + '">' + k + ': ' + p.c + '/' + p.n + '</span>'; }).join('') + '</div>' +
+        (st.flag && Object.keys(st.flag).length ? (() => { const fj = Object.keys(st.flag).map(Number), okN = fj.filter(j => rec.det[j] === 1).length; return '<div class="msg info" style="margin-top:10px">⭐ Em đánh dấu <b>' + fj.length + '</b> câu chưa chắc: đúng <b>' + okN + '</b>, sai / bỏ trống <b>' + (fj.length - okN) + '</b>. <a href="#" id="rFlag">Xem các câu này</a></div>'; })() : '') +
+        (window.QP && rec.n - rec.c ? '<div class="hint" style="margin-top:8px">📒 Câu sai đã vào <a href="onsai.html">Sổ câu sai</a> để ôn lại đúng lúc sắp quên.</div>' : '') +
         '<div class="acts" style="margin-top:12px"><button class="btn primary" id="rAgain">↻ Làm lại (trộn mới)</button><button class="btn" id="rBack">Về ngân hàng đề</button></div></div>' +
         (rec.n - rec.c ? '<div class="card"><div class="row"><h3 style="margin:0;flex:1">🤖 Chữa &amp; phân tích câu sai</h3><button class="btn primary" id="rAI">' + (rec.aiReview ? '↻ Phân tích lại' : 'Nhờ AI chữa ' + (rec.n - rec.c) + ' câu sai / bỏ trống') + '</button></div><div class="hint" style="margin:6px 0 0">AI giải thích từng câu: đáp án đúng, vì sao em chọn sai, kiến thức cần nhớ — rồi tổng kết điểm yếu và cách ôn. Dùng mã Gemini miễn phí.</div><div id="rAIOut">' + (rec.aiReview ? '<div class="aians" style="margin-top:10px">' + md(rec.aiReview.text) + '</div><div class="aimeta">Đã lưu · ' + fmtTime(rec.aiReview.at) + ' · <button class="btn sm" id="rAICopy">Sao chép</button></div>' : '') + '</div></div>' : '') +
-        (window.QuizDich ? '<div class="card" id="vocCard"></div>' : '') + '<div class="card"><div class="row"><h3 style="margin:0;flex:1">Xem lại đề và đáp án</h3><select id="rFilt"><option value="all">Tất cả câu</option><option value="bad">Câu sai + bỏ trống</option><option value="wrong">Chỉ câu sai</option><option value="blank">Chỉ câu bỏ trống</option></select></div>' +
+        (window.QuizDich ? '<div class="card" id="vocCard"></div>' : '') + '<div class="card"><div class="row"><h3 style="margin:0;flex:1">Xem lại đề và đáp án</h3><select id="rFilt"><option value="all">Tất cả câu</option><option value="bad">Câu sai + bỏ trống</option><option value="wrong">Chỉ câu sai</option><option value="blank">Chỉ câu bỏ trống</option>' + (st.flag && Object.keys(st.flag).length ? '<option value="flag">⭐ Câu đánh dấu chưa chắc (' + Object.keys(st.flag).length + ')</option>' : '') + '</select></div>' +
         '<div class="rvlist">' + (list.length ? list.map(x => reviewHtml(B, st, x.it, x.j, x.d)).join('') : '<div class="hint">Không có câu nào.</div>') + '</div></div>');
       $('#rFilt').value = filt; $('#rFilt').onchange = (e) => { filt = e.target.value; draw(); };
+      if ($('#rFlag')) $('#rFlag').onclick = (e) => { e.preventDefault(); filt = 'flag'; draw(); const f = $('#rFilt'); if (f) f.scrollIntoView({ behavior: 'smooth' }); };
       $('#rAgain').onclick = () => { TAB = 'make'; lsSet('td.tab', TAB); jset('td.pick', st.banks); render(); };
       $('#rBack').onclick = () => { TAB = 'banks'; lsSet('td.tab', TAB); render(); };
       if ($('#rAI')) $('#rAI').onclick = () => aiWrong(rec, B);
@@ -669,12 +683,14 @@
     let body;
     if (q.type === 'mc') body = '<ol class="vopts">' + it.perm.map((o, k) => { const sel = Array.isArray(a) ? a.includes(o) : a === o; return '<li class="' + (q.correct.includes(o) ? 'ok' : sel ? 'bad' : '') + '"><b>' + LET[k] + '.</b> ' + q.options[o] + (sel ? ' <i class="hint" style="margin:0">← em chọn</i>' : '') + '</li>'; }).join('') + '</ol>';
     else body = '<div>' + q.blanks.map((alts, k) => '(' + (k + 1) + ') em: <b>' + esc((Array.isArray(a) ? a[k] : '') || '—') + '</b> · đúng: ' + esc(alts.join(' / '))).join('<br>') + '</div>';
-    return '<div class="rvq ' + (d === 1 ? 'r1' : d === 0 ? 'r0' : 'r2') + '" data-j="' + j + '">' + (gr ? '<details><summary class="hint" style="margin:0">Xem đoạn văn: ' + esc(gr.title || '') + '</summary><div class="ptext">' + (gr.stem || '') + '</div></details>' : '') + '<div class="row" style="gap:6px"><b>Câu ' + (j + 1) + '</b>' + (q.part ? '<span class="pill">Part ' + q.part + '</span>' : '') + '<span class="pill ' + (d === 1 ? 'ok">✔ Đúng' : d === 0 ? 'bad">✘ Sai' : 'warn">Bỏ trống') + '</span><span class="spacer"></span><button class="btn sm" data-ask="' + esc(b.id + ':' + it.q) + '">🤖 Hỏi AI câu này</button></div><div class="qstem">' + q.stem + '</div>' + body + (q.aiWhy ? '<div class="hint aiwhy">🤖 Gợi ý (AI): ' + esc(q.aiWhy) + '</div>' : '') + '</div>';
+    return '<div class="rvq ' + (d === 1 ? 'r1' : d === 0 ? 'r0' : 'r2') + '" data-j="' + j + '">' + (st.flag && st.flag[j] ? '<div class="hint" style="margin:0 0 4px">⭐ Em đánh dấu chưa chắc</div>' : '') + (gr ? '<details><summary class="hint" style="margin:0">Xem đoạn văn: ' + esc(gr.title || '') + '</summary><div class="ptext">' + (gr.stem || '') + '</div></details>' : '') + '<div class="row" style="gap:6px"><b>Câu ' + (j + 1) + '</b>' + (q.part ? '<span class="pill">Part ' + q.part + '</span>' : '') + '<span class="pill ' + (d === 1 ? 'ok">✔ Đúng' : d === 0 ? 'bad">✘ Sai' : 'warn">Bỏ trống') + '</span><span class="spacer"></span><button class="btn sm" data-ask="' + esc(b.id + ':' + it.q) + '">🤖 Hỏi AI câu này</button></div><div class="qstem">' + q.stem + '</div>' + body + (q.aiWhy ? '<div class="hint aiwhy">🤖 Gợi ý (AI): ' + esc(q.aiWhy) + '</div>' : '') + '</div>';
   }
   async function renderHist() {
     let hs = []; try { hs = (await DB.all('hist')).sort((a, b) => b.at - a.at); } catch (e) { /* bỏ qua */ }
-    shell(hs.length ? '<div class="card"><h2 style="margin:0 0 8px">Các bài đã làm</h2><div style="overflow:auto"><table class="tbl"><tr><th>Ngày</th><th>Bài</th><th class="num">Đúng</th><th class="num">Điểm</th><th></th></tr>' + hs.slice(0, 100).map(h => '<tr><td>' + fmtTime(h.at) + '</td><td>' + esc(h.title) + '</td><td class="num">' + h.c + '/' + h.n + '</td><td class="num"><b>' + h.score.toFixed(1).replace('.', ',') + '</b></td><td><button class="btn sm" data-h="' + h.id + '">Xem</button><button class="btn sm danger" data-hd="' + h.id + '" title="Xóa">✕</button></td></tr>').join('') + '</table></div></div>'
-      : '<div class="card empty"><div class="big">📝</div><b>Chưa có bài nào</b><div class="hint">Làm bài ở tab <b>2. Làm bài</b>, kết quả lưu ở đây.</div></div>');
+    const pts = hs.slice(0, 30).reverse().map(h => ({ t: h.at, v: Math.round(h.score * 10) / 10, label: h.title }));
+    const chartC = window.QP && pts.length >= 2 ? '<div class="card"><h2 style="margin:0 0 4px">📈 Điểm các lần làm bài</h2><div class="hint" style="margin:0 0 6px">Thang 10 · ' + pts.length + ' bài gần nhất · cao nhất <b>' + Math.max(...pts.map(p => p.v)) + '</b> · trung bình <b>' + (pts.reduce((a, p) => a + p.v, 0) / pts.length).toFixed(1) + '</b></div>' + QP.chart(pts, { min: 0, max: 10, title: 'Điểm các lần làm bài' }) + '</div>' : '';
+    shell(chartC + (hs.length ? '<div class="card"><h2 style="margin:0 0 8px">Các bài đã làm</h2><div style="overflow:auto"><table class="tbl"><tr><th>Ngày</th><th>Bài</th><th class="num">Đúng</th><th class="num">Điểm</th><th></th></tr>' + hs.slice(0, 100).map(h => '<tr><td>' + fmtTime(h.at) + '</td><td>' + esc(h.title) + '</td><td class="num">' + h.c + '/' + h.n + '</td><td class="num"><b>' + h.score.toFixed(1).replace('.', ',') + '</b></td><td><button class="btn sm" data-h="' + h.id + '">Xem</button><button class="btn sm danger" data-hd="' + h.id + '" title="Xóa">✕</button></td></tr>').join('') + '</table></div></div>'
+      : '<div class="card empty"><div class="big">📝</div><b>Chưa có bài nào</b><div class="hint">Làm bài ở tab <b>2. Làm bài</b>, kết quả lưu ở đây.</div></div>'));
     $$('[data-h]').forEach(btn => btn.onclick = () => { const h = hs.find(x => x.id === btn.dataset.h); const banks = h.st.banks.map(id => BANKS.find(b => b.id === id)).filter(Boolean); if (banks.length < h.st.banks.length) toast('Một số đề của bài này đã bị xóa'); showResult(h, banks); });
     $$('[data-hd]').forEach(btn => btn.onclick = async () => { if (confirm('Xóa kết quả này?')) { await DB.del('hist', btn.dataset.hd); render(); } });
   }

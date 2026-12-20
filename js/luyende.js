@@ -197,6 +197,7 @@
       '<li><b>Nhiều bộ một lúc:</b> chọn file .zip có nhiều Test (Test 01, Test 02…) hoặc (trên máy tính) bấm <b>chọn cả một thư mục</b> → bấm <b>⚡ Nạp tất cả</b>. Để nguyên màn hình đến khi báo xong (khoảng 1–2 phút mỗi bộ).</li>' +
       '<li>File nghe <b>từng câu</b> (vd E26-T01-01.mp3…) giúp phần mềm lật trang đúng lúc băng đọc “Go on to the next page”. File nghe liền 1 Part thì trang chỉ tự lật khi sang Part mới.</li>' +
       '<li>Bộ đề lớn nên nạp trên máy tính; điện thoại nên nạp từng bộ khi có Wi‑Fi và máy còn nhiều chỗ trống.</li></ul></details></div>' +
+      scoreChart(hist) +
       (sets.length ? '<div class="card selbar row"><label class="row" style="gap:6px;flex:1;min-width:160px"><input type="checkbox" id="selAll"> <b>Chọn tất cả</b> <span class="hint" style="margin:0">(' + sets.length + ' bộ đề)</span></label><button class="btn danger sm" id="delSel" disabled>🗑 Xóa đã chọn</button><button class="btn danger sm" id="delAll">🗑 Xóa tất cả</button></div><div class="setgrid">' + sets.map(card).join('') + '</div>' : '<div class="card empty"><div class="big">📚</div><b>Chưa có bộ đề nào</b><div class="hint">Bấm <b>＋ Nạp bộ đề</b> để bắt đầu.</div></div>') +
       '<div style="margin-top:22px">' + QA.AUTHOR_HTML + '</div></main>';
     $('#addSet').onclick = () => { if (!window.QuizBook) return toast('Thiếu js/booklet.js', 'bad'); importing = true; if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); QuizBook.openImport(bookCtx); };
@@ -217,6 +218,16 @@
         else if (a === 'del') delSet(s);
       });
     });
+  }
+  /** v3.0: biểu đồ điểm TOEIC các lần thi thử / làm cả đề (hoặc % câu đúng nếu chưa có lần làm cả đề) */
+  function scoreChart(hist) {
+    if (!window.QP || !hist || !hist.length) return '';
+    const full = hist.filter(h => h.full && h.toeic && h.toeic.LR != null).sort((a, b) => a.at - b.at);
+    let pts, opt, sub;
+    if (full.length >= 2) { pts = full.map(h => ({ t: h.at, v: h.toeic.LR, label: (h.mode === 'exam' ? 'Thi thử · ' : 'Luyện tập · ') + (h.setName || '') })); opt = { min: 0, max: 990, title: 'Điểm TOEIC các lần làm cả đề' }; sub = 'Điểm TOEIC ước tính (Nghe + Đọc) các lần làm cả đề'; }
+    else { const all = hist.filter(h => h.n).sort((a, b) => a.at - b.at); if (all.length < 2) return ''; pts = all.map(h => ({ t: h.at, v: Math.round(h.c / h.n * 100), label: h.setName || '' })); opt = { min: 0, max: 100, unit: '%', title: 'Tỉ lệ câu đúng các lần làm bài' }; sub = '% câu đúng các lần làm bài (làm cả đề Nghe + Đọc để xem điểm TOEIC)'; }
+    const vs = pts.map(p => p.v), last = vs[vs.length - 1], first = vs[0], u = opt.unit || '';
+    return '<div class="card"><div class="row" style="gap:8px;flex-wrap:wrap"><h2 style="margin:0;flex:1;min-width:200px">📈 Tiến bộ của em</h2><span class="pill ok">Cao nhất ' + Math.max(...vs) + u + '</span><span class="pill">Gần nhất ' + last + u + '</span><span class="pill ' + (last >= first ? 'ok' : 'warn') + '">' + (last >= first ? '▲ +' : '▼ ') + (last - first) + u + ' so với lần đầu</span></div><div class="hint" style="margin:4px 0 6px">' + sub + ' · ' + pts.length + ' lần gần nhất</div>' + QP.chart(pts.slice(-30), opt) + '</div>';
   }
   async function delSets(list) {
     const hs = await DB.all('hist'), ids = new Set(list.map(s => s.id));
@@ -498,7 +509,7 @@
       let c = a === d ? ' sel' : '';
       if (show && q.correct.length) { if (q.correct.includes(d)) c += ' ok'; else if (a === d) c += ' bad'; }
       return '<button class="ab' + c + '" data-n="' + q.num + '" data-d="' + d + '"' + (lock ? ' disabled' : '') + '>' + LET[d] + '</button>';
-    }).join('') + (show && a == null ? '<span class="hint" style="margin:0">bỏ trống</span>' : '') + '</div>';
+    }).join('') + (show && a == null ? '<span class="hint" style="margin:0">bỏ trống</span>' : '') + (REVIEW() ? (S.st.flag && S.st.flag[q.num] ? '<span class="fl on" title="Em đánh dấu chưa chắc" style="display:inline-grid;place-items:center">⭐</span>' : '') : '<button class="fl' + (S.st.flag && S.st.flag[q.num] ? ' on' : '') + '" data-fl="' + q.num + '" title="Đánh dấu câu chưa chắc để xem lại" aria-label="Đánh dấu chưa chắc câu ' + q.num + '">⭐</button>') + '</div>';
   }
   function renderSheet(focusN) {
     const st = S.st, sec = st.sec, pi = st.page, show = REVIEW() || (!EXAM() && !!st.reveal[pi]);
@@ -530,6 +541,7 @@
       saveCur(); paintStatus();
       if (!$('#palCard').classList.contains('hide')) palette();
     });
+    $$('.fl[data-fl]', sh).forEach(b => b.onclick = () => { const n = +b.dataset.fl; st.flag = st.flag || {}; if (st.flag[n]) delete st.flag[n]; else st.flag[n] = 1; b.classList.toggle('on', !!st.flag[n]); saveCur(); if (!$('#palCard').classList.contains('hide')) palette(); });
     if (focusN != null) { const r = sh.querySelector('[data-n="' + focusN + '"]'); if (r) { r.classList.add('focus'); r.scrollIntoView({ block: 'center', behavior: 'smooth' }); setTimeout(() => r.classList.remove('focus'), 1800); } }
   }
   function paintStatus() {
@@ -542,7 +554,7 @@
     el.innerHTML = S.secs.map(sec => '<div class="shpart" style="grid-column:1/-1">' + (sec === 'L' ? 'Listening' : 'Reading') + '</div>' + S.items.filter(q => q.skill === sec).map(q => {
       const a = S.st.answers[q.num];
       const cls = REVIEW() ? (a == null ? '' : q.correct.includes(a) ? ' ok' : ' bad') : (a != null ? ' ans' : '');
-      return '<button class="pb' + cls + '" data-n="' + q.num + '">' + q.num + (a != null ? '<small>' + LET[a] + '</small>' : '') + '</button>';
+      return '<button class="pb' + cls + (S.st.flag && S.st.flag[q.num] ? ' flg' : '') + '" data-n="' + q.num + '">' + q.num + (a != null ? '<small>' + LET[a] + '</small>' : '') + '</button>';
     }).join('')).join('');
     $$('.pb', el).forEach(b => b.onclick = () => {
       const q = S.items.find(x => x.num === +b.dataset.n);
@@ -688,7 +700,8 @@
     if (!S || REVIEW()) return;
     const set = S.set, st = S.st;
     const res = grade(set, st);
-    const rec = Object.assign({ id: 'h' + Date.now().toString(36), setId: set.id, setName: set.name, mode: st.mode, which: st.which, at: Date.now(), used: st.used || 0, answers: st.answers, reason: reason || '' }, res);
+    const rec = Object.assign({ id: 'h' + Date.now().toString(36), setId: set.id, setName: set.name, mode: st.mode, which: st.which, at: Date.now(), used: st.used || 0, answers: st.answers, flag: st.flag || {}, reason: reason || '' }, res);
+    if (window.QP) QP.hit(Object.keys(st.answers || {}).length);
     try { await DB.put('hist', rec); } catch (e) { toast('Không lưu được lịch sử làm bài', 'bad'); }
     LS.del(curKey(set.id));
     leave(); closeModal();
@@ -705,15 +718,17 @@
       '<div class="skrow">' + sk('L', '🎧 Listening') + sk('R', '📖 Reading') + '</div>' +
       '<div class="ptags">' + Object.keys(r.parts).sort().map(p => '<span class="pill ' + (r.parts[p].c / r.parts[p].n >= 0.7 ? 'ok' : r.parts[p].c / r.parts[p].n >= 0.5 ? 'warn' : 'bad') + '">Part ' + p + ': ' + r.parts[p].c + '/' + r.parts[p].n + '</span>').join('') + '</div>' +
       (r.noKey ? '<div class="msg warn">' + r.noKey + ' câu chưa có đáp án trong bộ đề nên không chấm (bấm Sửa đáp án ở bộ đề để bổ sung).</div>' : '') +
+      (r.flag && Object.keys(r.flag).length ? (() => { const fl = Object.keys(r.flag).map(Number).sort((a, b) => a - b), q1 = (n) => set.questions.find(q => q.num === n), okN = fl.filter(n => { const q = q1(n); return q && r.answers[n] != null && q.correct.includes(r.answers[n]); }).length;
+        return '<div class="msg info" style="margin-top:10px">⭐ Em đánh dấu <b>' + fl.length + '</b> câu chưa chắc: đúng <b>' + okN + '</b>, sai / bỏ trống <b>' + (fl.length - okN) + '</b>. Bấm để xem lại: ' + fl.map(n => { const q = q1(n), ok = q && r.answers[n] != null && q.correct.includes(r.answers[n]); return '<a href="#" class="flgo" data-n="' + n + '" style="font-weight:700;color:' + (ok ? 'var(--ok)' : 'var(--bad)') + '">' + n + '</a>'; }).join(', ') + '</div>'; })() : '') +
       '<div class="acts" style="margin-top:14px"><button class="btn primary" id="rRev">🔍 Xem lại từng trang với đáp án</button><button class="btn" id="rAgain">↻ Làm lại</button></div></div>' +
       (r.n - r.c > 0 && window.QuizGemini ? '<div class="card"><div class="row" style="gap:8px;flex-wrap:wrap"><h3 style="margin:0;flex:1;min-width:200px">🤖 Chữa &amp; phân tích câu sai</h3><button class="btn primary" id="rAI">' + (r.aiReview ? '↻ Phân tích lại' : 'Nhờ AI chữa ' + Math.min(50, r.n - r.c) + ' câu sai / bỏ trống') + '</button></div><div class="hint" style="margin:6px 0 0">AI xem trang đề của từng câu, giải thích đáp án đúng, vì sao em chọn sai, kiến thức cần nhớ, rồi tổng kết điểm yếu theo Part. Phần Nghe không có lời thoại nên AI chỉ dựa vào câu hỏi / hình in trên đề. Dùng mã Gemini miễn phí (cùng mã với Sổ từ vựng).</div><div id="rAIOut">' + (r.aiReview ? '<div class="aians" style="margin-top:10px">' + QuizGemini.md(r.aiReview.text) + '</div><div class="aimeta">Đã lưu · ' + fmtTime(r.aiReview.at) + '</div>' : '') + '</div></div>' : '') +
       '<div class="card review"><h3 style="margin-top:0">Đáp án chi tiết</h3><div class="hint">Vòng xanh = đáp án đúng; vòng đỏ = em chọn sai. Bấm vào một câu để mở trang đề của câu đó.</div>' +
       ['L', 'R'].filter(k => qs.some(q => q.skill === k)).map(k => '<div class="shpart">' + (k === 'L' ? 'Listening' : 'Reading') + '</div><div class="revgrid">' + qs.filter(q => q.skill === k).map(q => {
         const a = r.answers[q.num];
-        return '<div class="rv' + (a == null ? ' skip' : '') + '" data-n="' + q.num + '"><b>' + q.num + '</b>' + q.options.map((_, d) => '<span class="' + (q.correct.includes(d) ? 'c' : a === d ? 'x' : '') + '">' + LET[d] + '</span>').join('') + (a == null ? '<small class="muted">–</small>' : q.correct.includes(a) ? '<small style="color:var(--ok)">✓</small>' : '<small style="color:var(--bad)">✗</small>') + '</div>';
+        return '<div class="rv' + (a == null ? ' skip' : '') + (r.flag && r.flag[q.num] ? ' flg' : '') + '" data-n="' + q.num + '"><b>' + q.num + '</b>' + q.options.map((_, d) => '<span class="' + (q.correct.includes(d) ? 'c' : a === d ? 'x' : '') + '">' + LET[d] + '</span>').join('') + (a == null ? '<small class="muted">–</small>' : q.correct.includes(a) ? '<small style="color:var(--ok)">✓</small>' : '<small style="color:var(--bad)">✗</small>') + '</div>';
       }).join('') + '</div>').join('') + '</div><div style="margin-top:22px">' + QA.AUTHOR_HTML + '</div></main>';
     const review = (num) => {
-      const st = { mode: 'review', which: r.which, answers: r.answers, sec: null, page: null, lMax: null, inR: false, apos: null, played: {}, used: r.used, rEnd: 0, reveal: {}, auto: true, zoom: 1, rate: 1 };
+      const st = { mode: 'review', which: r.which, answers: r.answers, flag: r.flag || {}, sec: null, page: null, lMax: null, inR: false, apos: null, played: {}, used: r.used, rEnd: 0, reveal: {}, auto: true, zoom: 1, rate: 1 };
       if (num != null) { const q = set.questions.find(x => x.num === num); if (q) { st.sec = q.skill; if (q.page != null) st.page = q.page; } }
       begin(set, st); S.res = r; paintTimer();
       if (num != null) renderSheet(num);
@@ -722,6 +737,7 @@
     $('#rRev').onclick = () => review(null);
     $('#rAgain').onclick = () => askStart(set, r.mode === 'exam' ? 'exam' : 'practice');
     $$('.rv').forEach(el => el.onclick = () => review(+el.dataset.n));
+    $$('.flgo').forEach(el => el.onclick = (e) => { e.preventDefault(); review(+el.dataset.n); });
     if ($('#rAI')) $('#rAI').onclick = () => aiWrong(set, r, qs);
     window.scrollTo(0, 0);
   }
