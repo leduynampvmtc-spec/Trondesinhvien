@@ -184,7 +184,7 @@
       return '<div class="card setc" data-set="' + s.id + '"><div class="row" style="align-items:flex-start"><label class="bksel" title="Chọn để xóa nhiều"><input type="checkbox" data-sel="' + s.id + '"></label><div style="min-width:0;flex:1"><h3>' + esc(s.name) + '</h3>' +
         '<div class="hint">' + s.book.pages.length + ' trang đề · ' + (nL ? 'Nghe ' + nL + ' câu' : '') + (nL && nR ? ' · ' : '') + (nR ? 'Đọc ' + nR + ' câu' : '') + '</div>' +
         '<div class="tags">' + aud + (noPg ? '<span class="pill bad">phần Nghe chưa có “câu đầu mỗi trang” → không tự lật trang (bấm Sửa đáp án)</span>' : '') + (noKey ? '<span class="pill warn">' + noKey + ' câu chưa có đáp án</span>' : '') + (hs.length ? '<span class="pill">đã làm ' + hs.length + ' lần</span>' : '') + (best ? '<span class="pill ok">cao nhất ' + best + ' điểm TOEIC</span>' : '') + '</div></div></div>' +
-        (cur ? '<button class="btn accent wide" data-act="resume">▶ Làm tiếp bài đang dở (' + (cur.mode === 'exam' ? 'Thi thử' : 'Luyện tập') + ')</button>' : '') +
+        (cur ? '<button class="btn accent wide" data-act="resume">▶ Làm tiếp bài đang dở (' + (cur.mode === 'exam' ? 'Thi thử' : 'Luyện tập') + ' · ' + curInfo(s, cur) + ')</button>' : '') +
         '<div class="acts"><button class="btn primary" data-act="exam">📝 Thi thử</button><button class="btn primary" data-act="practice">🎯 Luyện tập</button></div>' +
         '<div class="acts sm"><button class="btn sm" data-act="hist"' + (hs.length ? '' : ' disabled') + '>Lịch sử</button><button class="btn sm" data-act="edit">Sửa đáp án</button><button class="btn sm" data-act="rename">Đổi tên</button><button class="btn sm danger" data-act="del">Xóa</button></div></div>';
     };
@@ -271,6 +271,20 @@
       begin(s, { mode, which, limit: lim, limAt: limAt(), answers: {}, sec: null, page: null, lMax: null, inR: false, apos: null, played: {}, used: 0, rEnd: 0, reveal: {}, auto: true, zoom: 1, rate: 1, lDone: false });
     };
   }
+  function curInfo(s, c) { const a = Object.keys(c.answers || {}).filter(k => c.answers[k] != null && c.answers[k] !== '').length;
+    return 'đã làm ' + a + ' câu, ' + (c.left != null && c.rEnd ? 'còn ' + fmtSec(c.left) : 'thời gian ' + fmtSec(c.used || 0)); }
+  /* v2.9: mở lại phần mềm mà còn bài làm dở → hỏi làm tiếp ngay */
+  async function askResumeOnOpen() {
+    if (S || importing || $('#modal').classList.contains('on')) return;
+    let sets = []; try { sets = await DB.all('sets'); } catch (e) { return; }
+    const list = sets.map(s => ({ s, c: LS.get(curKey(s.id), null) })).filter(x => x.c).sort((a, b) => (b.c.savedAt || 0) - (a.c.savedAt || 0));
+    if (!list.length) return;
+    modal('<h2 style="margin-top:0">Làm tiếp bài đang dở?</h2><p class="hint">Bài làm và đồng hồ được lưu đúng lúc em thoát.</p>' +
+      list.map((x, i) => '<div class="card" style="margin:8px 0;padding:10px 12px"><b>' + esc(x.s.name) + '</b><div class="hint" style="margin:2px 0 8px">' + (x.c.mode === 'exam' ? '📝 Thi thử' : '🎯 Luyện tập') + ' · ' + curInfo(x.s, x.c) + (x.c.savedAt ? ' · lưu lúc ' + fmtTime(x.c.savedAt) : '') + '</div><button class="btn primary sm" data-rs="' + i + '">▶ Làm tiếp</button></div>').join('') +
+      '<div class="row" style="justify-content:flex-end"><button class="btn" id="mNo">Để sau</button></div>');
+    $('#mNo').onclick = closeModal;
+    $$('[data-rs]').forEach(b => b.onclick = () => { closeModal(); const x = list[+b.dataset.rs]; begin(x.s, x.c); });
+  }
   function resume(s) { const c = LS.get(curKey(s.id), null); if (c) begin(s, c); }
 
   /* ================================ làm bài ================================ */
@@ -288,7 +302,7 @@
   }
   function saveCur() {
     if (!S || REVIEW()) return;
-    S.st.left = S.st.rEnd ? Math.max(0, Math.ceil((S.st.rEnd - Date.now()) / 1000)) : null;
+    S.st.left = S.st.rEnd ? Math.max(0, Math.ceil((S.st.rEnd - (S.hidAt || Date.now())) / 1000)) : null; S.st.savedAt = Date.now();
     LS.set(curKey(S.set.id), S.st);
   }
   function pageAllowed(sec, pi) {
@@ -777,9 +791,15 @@
   }
 
   window.addEventListener('pagehide', saveCur);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) saveCur(); else if (S && navigator.wakeLock && !REVIEW()) navigator.wakeLock.request('screen').then(w => { wake = w; }).catch(() => {}); });
+  // v2.9: rời app (chuyển ứng dụng, tắt màn hình) → lưu bài và dừng đồng hồ đếm ngược; quay lại thì chạy tiếp
+  document.addEventListener('visibilitychange', () => {
+    if (!S || REVIEW()) return;
+    if (document.hidden) { saveCur(); if (S.st.rEnd) S.hidAt = Date.now(); }
+    else { if (S.hidAt && S.st.rEnd) S.st.rEnd += Date.now() - S.hidAt; S.hidAt = 0; paintTimer();
+      if (navigator.wakeLock) navigator.wakeLock.request('screen').then(w => { wake = w; }).catch(() => {}); }
+  });
   window.addEventListener('beforeunload', (e) => { if (importing || (S && !REVIEW() && A.k)) { e.preventDefault(); e.returnValue = ''; } });
-  gc().then(renderLib).then(() => handoff());
+  gc().then(renderLib).then(() => handoff()).then(() => askResumeOnOpen());
   /** v2.4: trang Trộn đề gửi sang bộ đề TOEIC nguyên bộ (PDF đề + file nghe + đáp án) → mở ngay cửa sổ Nạp bộ đề */
   async function handoff() {
     if (!/[#&]nap\b/.test(location.hash)) return;

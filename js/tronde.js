@@ -91,7 +91,7 @@
       return '<div class="card bk" data-b="' + b.id + '"><div class="row" style="align-items:flex-start"><label class="bksel" title="Chọn để xóa nhiều"><input type="checkbox" data-sel="' + b.id + '"></label><div style="flex:1;min-width:0"><h3>' + esc(b.name) + '</h3><div class="hint" style="margin:2px 0 0">' + s.n + ' câu làm được' + (s.skip ? ' · bỏ qua ' + s.skip + ' câu (nghe / tự luận / chưa có đáp án)' : '') + ' · nạp ' + fmtTime(b.addedAt) + '</div><div class="tags">' + tags + '</div></div></div>' +
         '<div class="acts">' + (s.noKey ? '<button class="btn primary" data-a="aikey">🤖 Tạo đáp án bằng AI</button>' : '') + '<button class="btn primary" data-a="go">▶ Làm bài</button><button class="btn" data-a="view">Xem / sửa đáp án</button><button class="btn" data-a="ai">🤖 AI</button><button class="btn" data-a="ren">Đổi tên</button><button class="btn danger" data-a="del">Xóa</button></div></div>';
     }).join('');
-    shell((cur ? '<div class="msg info row"><span style="flex:1">Em đang làm dở một bài (' + esc(cur.title) + ').</span><button class="btn primary" id="resume">▶ Làm tiếp</button></div>' : '') +
+    shell((cur ? '<div class="msg info row"><span style="flex:1">Em đang làm dở một bài (' + esc(cur.title) + ') — ' + curInfo(cur) + '.</span><button class="btn primary" id="resume">▶ Làm tiếp</button></div>' : '') +
       '<div class="card"><h2 style="margin:0 0 4px">Nạp đề trắc nghiệm</h2><p class="hint" style="margin:0 0 10px">Chọn file <b>Word .docx</b>, <b>PDF có chữ</b> (xuất từ Word) hoặc file nén <b>.zip / .rar</b> chứa nhiều đề — mỗi file Word / PDF là 1 ngân hàng. Đáp án đúng: nhãn <u>A)</u> được gạch chân, có dấu *, hoặc dòng “Đáp án: B”. Nhận cả đề dạng <b>“101. … (A) (B) (C) (D)”</b> (kể cả PDF chia 2 cột); <b>đề chưa có đáp án</b> → 🤖 Gemini tự tạo đáp án khi nạp (cần mã Gemini miễn phí). Muốn luyện riêng Part 5 / 6 / 7: trong đề ghi dòng tiêu đề <b>Part 5</b>, <b>Part 6</b>, <b>Part 7</b> trước mỗi phần. Đề lưu ngay trên máy này.</p>' +
       '<label class="drop" id="drop"><input type="file" id="fileIn" multiple accept=".docx,.pdf,.zip,.rar,application/zip,application/x-rar-compressed,application/vnd.rar" class="hide"><b>＋ Chọn file đề</b><span class="hint" style="display:block;margin:4px 0 0">hoặc kéo thả file vào đây</span></label>' +
       '<div class="row" style="margin-top:8px"><a class="btn sm" href="mau/Mau_de_Tieng_Anh_Tron_de_thi.docx" download>Tải file Word mẫu đề Tiếng Anh</a><a class="btn sm" href="mau/Mau_soan_de_Tron_de_thi.docx" download>Tải file Word mẫu trắc nghiệm</a></div><div id="parseMsg"></div></div>' +
@@ -440,6 +440,17 @@
     const st = { id: 'r' + Date.now().toString(36), title, banks: banks.map(b => b.id), items, ans: {}, locked: {}, i: 0, back: !!set.back, each: !!set.each, limit: set.limit ? mins : 0, left: set.limit ? mins * 60 : null, used: 0, started: Date.now(), scope: set.scope, parts: set.parts };
     jset('td.cur', st); play(st, banks);
   }
+  function curInfo(c) { const n = c.items.length, a = c.items.filter((_, k) => { const x = c.ans[k]; return Array.isArray(x) ? x.some(v => v != null && String(v).trim() !== '') : x != null; }).length;
+    return 'đã làm ' + a + '/' + n + ' câu, ' + (c.left != null ? 'còn ' + fmtSec(Math.max(0, c.left)) : 'đã làm ' + fmtSec(c.used || 0)); }
+  /* v2.9: mở lại phần mềm mà còn bài làm dở → hỏi làm tiếp ngay */
+  function askResumeOnOpen() {
+    const c = jget('td.cur', null); if (!c || P) return;
+    modal('<h2 style="margin-top:0">Làm tiếp bài đang dở?</h2><p><b>' + esc(c.title) + '</b><br>' + curInfo(c) + ' (câu đang làm: ' + ((c.i || 0) + 1) + ').</p>' +
+      '<div class="row" style="justify-content:flex-end;flex-wrap:wrap;gap:8px"><button class="btn danger" id="mDrop">Bỏ bài này</button><button class="btn" id="mNo">Để sau</button><button class="btn primary" id="mYes">▶ Làm tiếp</button></div>');
+    $('#mNo').onclick = closeModal;
+    $('#mYes').onclick = () => { closeModal(); resume(); };
+    $('#mDrop').onclick = () => { if (!confirm('Bỏ bài đang làm dở?')) return; jset('td.cur', null); closeModal(); render(); };
+  }
   async function resume() {
     const st = jget('td.cur', null); if (!st) return;
     await loadBanks();
@@ -456,7 +467,15 @@
     app.innerHTML = '<div class="qbar"><div class="wrap"><div class="tbox" id="tbox"><small id="tlab"></small><b id="tleft"></b></div><div style="min-width:0;flex:1"><div style="font-weight:700" id="qpos"></div><div class="muted ell" style="font-size:.84rem">' + esc(st.title) + '</div></div><button class="btn sm" id="xExit">Thoát</button><button class="btn sm primary" id="xSubmit">Nộp bài</button></div><div class="prog"><i id="progbar"></i></div></div>' +
       '<main class="wrap" style="padding-top:12px;padding-bottom:30px"><div id="qcard"></div><div class="row qnav"><button class="btn" id="xPrev">← Câu trước</button><span class="spacer"></span><button class="btn primary" id="xNext">Câu sau →</button></div>' +
       (window.QuizDich ? '<div class="card" id="vocCard"></div>' : '') + (st.back ? '<div class="card"><div class="row" style="margin-bottom:8px"><b>Bảng câu hỏi</b><span class="spacer"></span><span class="hint" style="margin:0"><span class="lg ans"></span> đã làm <span class="lg"></span> chưa làm</span></div><div class="pal" id="pal"></div></div>' : '<div class="msg info">Bài này <b>không quay lại</b> câu trước: bấm “Câu sau” là chuyển hẳn.</div>') + '</main>';
-    $('#xExit').onclick = () => { if (confirm('Thoát? Bài làm được giữ lại để làm tiếp, đồng hồ dừng.')) { saveCur(); stopPlay(); TAB = 'banks'; lsSet('td.tab', TAB); render(); } };
+    $('#xExit').onclick = () => {
+      const nA = st.items.filter((_, k) => answered(k)).length;
+      modal('<h2 style="margin-top:0">Thoát bài đang làm?</h2><p>Em đã làm <b>' + nA + '/' + st.items.length + '</b> câu · ' + (st.left != null ? 'thời gian còn <b>' + fmtSec(Math.max(0, st.left)) + '</b>' : 'đã làm <b>' + fmtSec(st.used) + '</b>') + '.</p><p class="hint">Chọn <b>Lưu &amp; thoát</b>: lần sau mở lại phần mềm em làm tiếp đúng câu đang làm, đồng hồ chạy tiếp từ mức thời gian này.</p>' +
+        '<div class="row" style="justify-content:flex-end;flex-wrap:wrap;gap:8px"><button class="btn" id="mNo">Ở lại làm bài</button><button class="btn danger" id="mDrop">Bỏ bài này</button><button class="btn primary" id="mYes">💾 Lưu &amp; thoát</button></div>');
+      const out = () => { closeModal(); stopPlay(); TAB = 'banks'; lsSet('td.tab', TAB); render(); };
+      $('#mNo').onclick = closeModal;
+      $('#mYes').onclick = () => { saveCur(); out(); toast('Đã lưu bài làm dở'); };
+      $('#mDrop').onclick = () => { if (!confirm('Bỏ bài đang làm? Các câu đã chọn sẽ mất.')) return; jset('td.cur', null); out(); };
+    };
     $('#xSubmit').onclick = () => { const blank = st.items.filter((_, k) => !answered(k)).length; if (confirm((blank ? 'Còn ' + blank + ' câu chưa làm. ' : '') + 'Nộp bài?')) finish(''); };
     $('#xPrev').onclick = () => go(st.i - 1);
     $('#xNext').onclick = () => { if (st.i >= st.items.length - 1) { $('#xSubmit').click(); return; } if (!st.back && !answered(st.i) && !confirm('Câu này chưa chọn đáp án. Vẫn sang câu sau (không quay lại được)?')) return; go(st.i + 1); };
@@ -896,6 +915,7 @@
   }
 
   window.addEventListener('pagehide', saveCur);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) saveCur(); });
   window.__td = { DB, stats, bankText, md };
-  render();
+  render().then(askResumeOnOpen);
 })();
