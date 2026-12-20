@@ -309,7 +309,14 @@ function render(){
   if(MODE==='den')return renderDict('en');if(MODE==='dvi')return renderDict('vi');if(MODE==='tr')return renderTrans();
   const items=lessons[L];
   (({en:renderEN,vn:renderVN,fc:renderFC,fill:renderFill,read:renderRead,gram:renderGram})[MODE]||renderEN)(items);
+  keepTyped();
 }
+// v2.9: giữ lại các ô đã gõ (Anh→Việt, Việt→Anh) khi chuyển tab / thoát app
+function keepTyped(){const m=$('#main');m.oninput=null;if(MODE!=='en'&&MODE!=='vn')return;
+  const k='in:'+stKey(),v=store.get(k,{});let n=0;
+  m.querySelectorAll('input[type=text][id]').forEach(i=>{if(v[i.id]){i.value=v[i.id];n++}});
+  m.oninput=e=>{const t=e.target;if(t&&t.id&&/^(en|vn)-/.test(t.id)){v[t.id]=t.value;store.set(k,v)}};
+  if(n)toast(`Đã giữ lại ${n} ô em gõ dở.`)}
 
 /* ---------- Phát âm, từ loại ---------- */
 const CAN_SPEAK=('speechSynthesis' in window)&&typeof SpeechSynthesisUtterance!=='undefined';
@@ -688,6 +695,14 @@ function showSrc(text,sl,tl){
   paint();
 }
 function chunks(text,max){const parts=text.match(/[^.!?\n]+[.!?]*\s*|\n+/g)||[text];const out=[];let cur='';parts.forEach(p=>{if((cur+p).length>max&&cur){out.push(cur);cur=''}cur+=p});if(cur)out.push(cur);return out}
+let autoClip=null;
+async function readClip(user){try{if(window.AndroidTTS&&typeof AndroidTTS.clip==='function')return String(AndroidTTS.clip()||'');
+  if(navigator.clipboard&&navigator.clipboard.readText)return await navigator.clipboard.readText()}catch(e){}return user?null:null}
+async function clipAuto(){ // chỉ tự đọc khi máy cho phép mà không phải hỏi (app Android, hoặc trình duyệt đã cho quyền)
+  try{if(window.AndroidTTS&&typeof AndroidTTS.clip==='function')return readClip();
+    if(navigator.permissions&&navigator.clipboard&&navigator.clipboard.readText){const p=await navigator.permissions.query({name:'clipboard-read'});if(p.state==='granted')return readClip()}}catch(e){}return null}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&autoClip)setTimeout(autoClip,300)});
+window.addEventListener('focus',()=>{if(autoClip)setTimeout(autoClip,300)});
 function renderTrans(){
   const st0=store.get('tr',{sl:'en',tl:'vi',text:''});
   $('#main').innerHTML=`<div class="status"><span class="hint">Dán đoạn văn (email, bài đọc Part 7…) rồi bấm Dịch. Cần có mạng.</span></div>
@@ -696,7 +711,7 @@ function renderTrans(){
     <button class="btn sm" id="trswap" type="button" aria-label="Đổi chiều">⇄</button>
     <select id="trtl" aria-label="Ngôn ngữ đích"><option value="vi">Tiếng Việt</option><option value="en">Tiếng Anh</option></select></div>
     <textarea id="trin" rows="7" placeholder="Dán hoặc gõ đoạn văn cần dịch…">${esc(st0.text)}</textarea>
-    <div class="actions" style="margin-top:0"><button class="btn primary" id="trgo">Dịch</button><button class="btn" id="trsay">Nghe bản gốc</button><button class="btn" id="trclr">Xóa</button><span class="muted" id="trcount"></span></div>
+    <div class="actions" style="margin-top:0"><button class="btn primary" id="trgo">Dịch</button><button class="btn" id="trpaste">📋 Dán đoạn vừa sao chép</button><button class="btn" id="trsay">Nghe bản gốc</button><button class="btn" id="trclr">Xóa</button><span class="muted" id="trcount"></span></div>
     <div class="trout" id="trout" hidden>
     <div class="pbar" id="trbar" hidden style="margin-bottom:8px"><button class="btn on" id="trHide">🙈 Ẩn bản dịch</button><button class="btn" id="trHl">🖍 Tô từ mới</button><button class="btn" id="trAll">Hiện nghĩa từ</button></div>
     <div class="plegend" id="trleg" hidden style="margin-bottom:6px"></div>
@@ -709,6 +724,13 @@ function renderTrans(){
   const keep=()=>store.set('tr',{sl:$('#trsl').value,tl:$('#trtl').value,text:inp.value});
   inp.oninput=()=>{cnt();keep()};$('#trsl').onchange=keep;$('#trtl').onchange=keep;
   $('#trswap').onclick=()=>{const s=$('#trsl').value,t=$('#trtl').value;$('#trsl').value=t;$('#trtl').value=s==='auto'?(t==='vi'?'en':'vi'):s;const out=$('#trtext').textContent;if(out){inp.value=out;$('#trout').hidden=true}keep();cnt()};
+  // v2.9: tự nhận đoạn tiếng Anh vừa sao chép (clipboard)
+  const useClip=(t,auto)=>{t=(t||'').trim();if(!t){if(!auto)toast('Bộ nhớ tạm đang trống — em sao chép đoạn tiếng Anh trước nhé.');return}
+    if(t===inp.value.trim()){lsSet('trClipLast',t);if(!auto)toast('Đoạn này đã có sẵn trong ô.');return}
+    if(auto&&(t===lsGet('trClipLast')||!/[a-z]{3}/i.test(t)||t.length>20000||/^https?:\/\/\S+$/.test(t)))return;
+    lsSet('trClipLast',t);inp.value=t;keep();cnt();$('#trout').hidden=true;toast('📋 Đã tự dán đoạn em vừa sao chép.');$('#trgo').click()};
+  $('#trpaste').onclick=async()=>{const t=await readClip(true);if(t==null){toast('Máy không cho đọc bộ nhớ tạm — em nhấn giữ vào ô bên trên rồi chọn Dán.');inp.focus();return}useClip(t,false)};
+  autoClip=()=>{if(MODE==='tr'&&$('#trin'))clipAuto().then(t=>{if(t!=null)useClip(t,true)})};autoClip();
   $('#trclr').onclick=()=>{inp.value='';$('#trout').hidden=true;keep();cnt();inp.focus()};
   $('#trsay').onclick=()=>{const t=inp.value.trim();if(t)speak(t,$('#trsl').value==='vi'?'vi':'en')};
   $('#trgo').onclick=async()=>{
@@ -735,6 +757,7 @@ function actions(primary,withNew){
   return `<div class="actions">${primary||''}<button class="btn" id="redoAll">Làm lại (xáo trộn)</button><button class="btn" id="redoWrong" ${w?'':'disabled'}>Làm lại câu sai (${w})</button>${withNew?'<button class="btn primary" id="newSet">Bộ câu mới</button>':''}</div>`;
 }
 function bindActions(fn,items){
+  ['#redoAll','#redoWrong','#newSet'].forEach(id=>{const b=$(id);if(b)b.addEventListener('click',()=>{try{localStorage.removeItem('in:'+stKey())}catch(e){}},true)});
   $('#redoAll').onclick=()=>{st().att++;fn(items,{shuffle:true});window.scrollTo(0,0)};
   $('#redoWrong').onclick=()=>{const w=st().wrong;if(!w.length)return;st().att++;fn(items,{only:w,shuffle:true});window.scrollTo(0,0)};
   const n=$('#newSet');if(n)n.onclick=()=>{st().att++;fn(items,{fresh:true});window.scrollTo(0,0)};
