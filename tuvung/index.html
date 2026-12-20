@@ -855,9 +855,16 @@ function makeQ0(o,t,items,r){
   return null;
 }
 function typesFor(o){const t=[];if(o.s)t.push('sent');if(!o.g){t.push('w2m','m2w');if(o.sy&&firstSyn(o.sy))t.push('syn');if(o.an&&firstSyn(o.an))t.push('ant');if(POSV[o.p])t.push('pos');if(o.s&&wordForms(o).length>=2)t.push('form')}return t}
+// v2.6.2: nghĩa tiếng Việt của một phương án (tra trong sổ từ, rồi từ điển)
+function optMean(x){const t=String(x).toLowerCase().trim();if(!t||/[ăâđêôơưàáạảãèéẹẻẽìíịỉĩòóọỏõùúụủũỳýỵỷỹ]/.test(t))return '';
+  const o=DATA.find(d=>!d.g&&(d.w.toLowerCase()===t||String(d.a).toLowerCase()===t))||DICT.find(d=>d.w.toLowerCase()===t);
+  if(o)return firstMean(o.m)+(o.p?' ('+o.p+')':'');
+  for(const suf of ['s','es','ed','d','ing','ly']){if(t.endsWith(suf)){const b=t.slice(0,-suf.length);const o2=DATA.find(d=>!d.g&&d.w.toLowerCase()===b)||DICT.find(d=>d.w.toLowerCase()===b);if(o2)return firstMean(o2.m)+' ('+(suf==='ly'?'adv':o2.p||'')+')'}}
+  return ''}
 function renderMCQ(listQ,{hint,numStart,onDone,itemsRef,fn,opt,withNew,showWord}){
   let done=0,right=0;
-  $('#main').innerHTML=`<div class="status"><span class="hint">${hint}</span><span class="score" id="sc">0/${listQ.length}</span></div>${modeNote(opt,listQ.length)}
+  listQ.forEach(q=>{if(!q.vi&&q.blank)q.vi=q.ev||(q.o&&q.o.v)||'';if(!q.ovi)q.ovi=q.opts.map(optMean)});
+  $('#main').innerHTML=`<div class="status"><span class="hint">${hint}</span><span class="score" id="sc">0/${listQ.length}</span></div><div class="pbar" style="margin:0 0 8px"><button class="btn" id="qvi">🇻🇳 Dịch câu hỏi &amp; đáp án</button></div>${modeNote(opt,listQ.length)}
   <div class="list">${listQ.map((q,qi)=>`<div class="item" data-q="${qi}"><div class="num">${q.num??(numStart+qi)}</div><div class="body">
     ${q.tag?`<span class="qtag">${q.tag}</span>`:''}<div class="${q.blank?'sent':'prompt vn qtext'}">${q.q}</div>${q.vi?`<div class="tvi">${esc(q.vi)}</div>`:''}
     <div class="opts">${q.opts.map((x,i)=>`<button class="opt" data-i="${i}">${'ABCD'[i]}. ${esc(x)}${q.ovi&&q.ovi[i]?`<span class="tvi">${esc(q.ovi[i])}</span>`:''}</button>`).join('')}</div>
@@ -871,6 +878,8 @@ function renderMCQ(listQ,{hint,numStart,onDone,itemsRef,fn,opt,withNew,showWord}
     const ex=it.querySelector('.expl');ex.hidden=false;const ev=q.ev||(q.blank&&q.o&&q.o.v)||'';ex.innerHTML=esc(q.e)+(ev?`<span class="exvi2">${esc(ev)}</span>`:'')+(q.o?pron(q.o,true):'');
     if(ok)delWrong(q.id);else addWrong(q.id);
     $('#sc').textContent=`${right}/${listQ.length}`+(done===listQ.length?' · xong':'');})});
+  const qp=()=>{const on=store.get('rdQvi',false);$('#main').classList.toggle('vi-q',on);$('#qvi').classList.toggle('on',on);$('#qvi').textContent=on?'Ẩn dịch câu hỏi & đáp án':'🇻🇳 Dịch câu hỏi & đáp án'};
+  $('#qvi').onclick=()=>{store.set('rdQvi',!store.get('rdQvi',false));qp()};qp();
   bindActions(fn,itemsRef);
 }
 
@@ -921,7 +930,7 @@ function renderRead(items,opt={}){
   $('#main').querySelector('.status').insertAdjacentHTML('afterend',`<article class="passage${vm==='bi'?' vi-on':vm==='vi'?' vi-only':''}${hl?' hl':''}" id="psg"><div class="ptype">${esc(ptype||'')}</div><h2 class="ptitle">${esc(ptitle||rd.t)}</h2>
   <div class="pbar"><button class="btn" id="vtBi">🇻🇳 Song ngữ</button><button class="btn" id="vtVi">Chỉ tiếng Việt</button><button class="btn" id="vtHl">🖍 Tô từ mới</button><button class="btn" id="vt">Hiện nghĩa từ</button></div>
   <div class="plegend" id="pleg"><span><i style="background:var(--mark);color:#1a1a1a">từ mới</i> ${nNew} từ chưa thuộc</span><span><i style="border-bottom:2px dotted var(--ok)">đã thuộc</i> ${nKn} từ</span><span>· chạm vào từ để xem nghĩa</span></div>
-  <div class="ptext">${markPassage(rd.p,items,rd.v)}</div></article><div class="section-h">Câu hỏi <button class="btn" id="qvi" style="padding:3px 9px;font-size:.8rem;margin-left:6px">🇻🇳 Dịch câu hỏi &amp; đáp án</button></div>`);
+  <div class="ptext">${markPassage(rd.p,items,rd.v)}</div></article><div class="section-h">Câu hỏi</div>`);
   const ps=$('#psg');
   const paint=()=>{const m=store.get('rdVi','off');ps.classList.toggle('vi-on',m==='bi');ps.classList.toggle('vi-only',m==='vi');$('#vtBi').classList.toggle('on',m==='bi');$('#vtVi').classList.toggle('on',m==='vi');
     const h=store.get('rdHl',true);ps.classList.toggle('hl',h);$('#vtHl').classList.toggle('on',h);$('#pleg').hidden=!h;
