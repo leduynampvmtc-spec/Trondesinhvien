@@ -155,6 +155,14 @@ jobs:
                   }
                   @JavascriptInterface public void stop() { try { if (tts != null) tts.stop(); } catch (Exception e) { } }
                   @JavascriptInterface public int state() { return ttsState; }
+                  /** v2.9: đọc chữ trong bộ nhớ tạm (clipboard) để tab Dịch đoạn văn tự dán */
+                  @JavascriptInterface public String clip() {
+                      try { android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                          if (cm == null || !cm.hasPrimaryClip()) return "";
+                          android.content.ClipData d = cm.getPrimaryClip(); if (d == null || d.getItemCount() == 0) return "";
+                          CharSequence t = d.getItemAt(0).coerceToText(MainActivity.this); return t == null ? "" : t.toString();
+                      } catch (Exception e) { return ""; }
+                  }
                   @JavascriptInterface public void install() {
                       runOnUiThread(() -> { try { startActivity(new Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)); } catch (Exception e) { try { startActivity(new Intent("com.android.settings.TTS_SETTINGS")); } catch (Exception e2) { } } });
                   }
