@@ -163,6 +163,19 @@ jobs:
                           CharSequence t = d.getItemAt(0).coerceToText(MainActivity.this); return t == null ? "" : t.toString();
                       } catch (Exception e) { return ""; }
                   }
+                  /** v3.0: mở ứng dụng Lịch, thêm lời nhắc học lặp lại mỗi ngày */
+                  @JavascriptInterface public boolean calendar(long begin, String title, String desc) {
+                      try { Intent it = new Intent(Intent.ACTION_INSERT).setData(android.provider.CalendarContract.Events.CONTENT_URI)
+                              .putExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME, begin)
+                              .putExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME, begin + 20 * 60000L)
+                              .putExtra(android.provider.CalendarContract.Events.TITLE, title)
+                              .putExtra(android.provider.CalendarContract.Events.DESCRIPTION, desc)
+                              .putExtra(android.provider.CalendarContract.Events.RRULE, "FREQ=DAILY")
+                              .putExtra(android.provider.CalendarContract.Events.HAS_ALARM, 1)
+                              .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                          startActivity(it); return true;
+                      } catch (Exception e) { return false; }
+                  }
                   @JavascriptInterface public void install() {
                       runOnUiThread(() -> { try { startActivity(new Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)); } catch (Exception e) { try { startActivity(new Intent("com.android.settings.TTS_SETTINGS")); } catch (Exception e2) { } } });
                   }
