@@ -237,3 +237,6 @@ mark.nwd[data-open="1"]::after { content: " (" attr(data-m) ")"; font-weight: 50
 .otvi { display: block; font-size: .86em; color: var(--muted); font-weight: 400; margin-top: 2px; }
 .voctbl td, .voctbl th { vertical-align: top; }
 .voctbl .spk { border: 0; background: none; cursor: pointer; font-size: 1rem; padding: 0; }
+/* v2.7: chọn nhiều để xóa */
+.bksel { margin: 2px 8px 0 0; flex: none; } .bksel input, .selbar input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--brand-2); }
+.selbar { margin-top: 12px; gap: 8px; flex-wrap: wrap; align-items: center; }
