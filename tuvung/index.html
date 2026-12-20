@@ -234,11 +234,12 @@ textarea:focus-visible,input[type=search]:focus-visible{outline:3px solid var(--
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 
+<script src="../js/progress.js"></script>
 </head>
 <body>
 <div class="wrap">
   <header>
-    <div class="hrow"><div style="display:flex;align-items:center;gap:10px"><a class="btn sm home-btn" href="../index.html" title="Về trang chủ (Trộn đề thi · Từ vựng TOEIC)" aria-label="Trang chủ">⌂</a><h1><span>Sổ từ vựng TOEIC</span></h1></div><button class="btn sm sync-btn" id="syncBtn" type="button" data-state="off"><span class="dot"></span>Đồng bộ</button></div>
+    <div class="hrow"><div style="display:flex;align-items:center;gap:10px"><a class="btn sm home-btn" href="../index.html" title="Về trang chủ (Trộn đề thi · Từ vựng TOEIC)" aria-label="Trang chủ">⌂</a><h1><span>Sổ từ vựng TOEIC</span></h1></div><div style="display:flex;gap:6px;align-items:center"><a class="btn sm" data-qp-chip href="../index.html" title="Chuỗi ngày học · hôm nay" style="text-decoration:none">🔥</a><button class="btn sm sync-btn" id="syncBtn" type="button" data-state="off"><span class="dot"></span>Đồng bộ</button></div></div>
     <p>Bài 1–29: 582 từ trong sổ của anh, giữ đúng thứ tự. Bài 30–59: 602 từ TOEIC cốt lõi theo chủ đề. Mỗi bài 20 từ, có đọc hiểu và ngữ pháp.</p>
   </header>
 
@@ -789,6 +790,7 @@ function renderEN(items,opt={}){
     it.classList.toggle('ok',ok);it.classList.toggle('bad',filled&&!ok||reveal&&!ok);
     if(filled||reveal){a.hidden=false;a.innerHTML=`<b>${ok?'Đúng':'Đáp án'}:</b> ${esc(o.m)}`}});
     const keep=st().wrong.filter(n=>!okIds.includes(n)&&!list.some(o=>o.n===n));setWrong([...keep,...wr]);
+    if(window.QP){const H=window.__qpSeen||(window.__qpSeen=new Set());let nn=0;list.forEach(o=>{const v=($(`.item[data-n="${o.n}"] input`)||{}).value||'';const k=MODE+':'+o.n+':'+v.trim();if(v.trim()&&!H.has(k)){H.add(k);nn++}});QP.hit(nn)}
     $('#sc').textContent=`${c}/${list.length}`};
   $('#chk').onclick=()=>check(false);$('#show').onclick=()=>check(true);
   bindActions(renderEN,items);enterNext();
@@ -808,6 +810,7 @@ function renderVN(items,opt={}){
     it.classList.toggle('ok',ok);it.classList.toggle('bad',filled&&!ok||reveal&&!ok);
     if(filled||reveal){a.hidden=false;a.innerHTML=`<b>${ok?'Đúng':'Đáp án'}:</b> ${esc(o.w)}${pron(o,true)}`}});
     const keep=st().wrong.filter(n=>!okIds.includes(n)&&!list.some(o=>o.n===n));setWrong([...keep,...wr]);
+    if(window.QP){const H=window.__qpSeen||(window.__qpSeen=new Set());let nn=0;list.forEach(o=>{const v=($(`.item[data-n="${o.n}"] input`)||{}).value||'';const k=MODE+':'+o.n+':'+v.trim();if(v.trim()&&!H.has(k)){H.add(k);nn++}});QP.hit(nn)}
     $('#sc').textContent=`${c}/${list.length}`};
   $('#chk').onclick=()=>check(false);$('#show').onclick=()=>check(true);
   bindActions(renderVN,items);enterNext();
@@ -827,7 +830,7 @@ function renderStat(){
   const done=rows.filter(r=>r.w.length&&r.k.length===r.w.length).length, started=rows.filter(r=>r.k.length).length;
   const pct=all.length?Math.round(kn.length/all.length*100):0;
   const f=store.get('statF','all');
-  $('#main').innerHTML=`<div class="status"><span class="hint">Thẻ được tính là <b>đã thuộc</b> khi em bấm “Đánh dấu đã thuộc” ở Flashcard. Bấm tên bài để học tiếp.</span></div>
+  $('#main').innerHTML=`<div id="qpStat" style="background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:14px;margin:0 0 12px"></div><div class="status"><span class="hint">Thẻ được tính là <b>đã thuộc</b> khi em bấm “Đánh dấu đã thuộc” ở Flashcard. Bấm tên bài để học tiếp.</span></div>
   <div class="stgrid"><div class="stbox"><b>${kn.length}</b><span>từ đã thuộc / ${all.length} từ</span></div><div class="stbox"><b>${pct}%</b><span>toàn bộ sổ từ vựng</span></div><div class="stbox"><b>${done}</b><span>bài đã thuộc hết / ${lessons.length} bài</span></div><div class="stbox"><b>${started}</b><span>bài đã bắt đầu học</span></div><div class="stbox"><b>🔥 ${streak()}</b><span>ngày học liên tiếp</span></div><div class="stbox"><b>+${Object.values(store.get('knownAt',{})).filter(d=>d===today()&&true).length}</b><span>từ thuộc thêm hôm nay</span></div>${(()=>{const pr=store.get('pron',{ok:0,n:0});return pr.n?`<div class="stbox"><b>${Math.round(pr.ok/pr.n*100)}%</b><span>phát âm đúng (${pr.ok}/${pr.n} lần)</span></div>`:''})()}</div>
   ${(()=>{const ka=store.get('knownAt',{}),days=[];for(let i=6;i>=0;i--){const x=new Date();x.setDate(x.getDate()-i);const k=x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');days.push([k.slice(5).split('-').reverse().join('/'),Object.keys(ka).filter(n=>ka[n]===k&&known.has(+n)).length])}const mx=Math.max(1,...days.map(d=>d[1]));return `<div class="stbox" style="margin:0 0 14px"><span>Từ thuộc thêm 7 ngày qua</span><div style="display:flex;gap:6px;align-items:flex-end;height:70px;margin-top:6px">${days.map(([d,v])=>`<div style="flex:1;text-align:center;font-size:.72rem;color:var(--muted)"><div style="height:${Math.round(v/mx*46)}px;background:var(--accent);border-radius:4px 4px 0 0;min-height:2px" title="${v} từ"></div>${v||''}<br>${d}</div>`).join('')}</div></div>`})()}
   <div class="progress" style="margin:0 0 14px"><i style="width:${pct}%"></i></div>
@@ -844,6 +847,7 @@ function renderStat(){
     box.innerHTML=rows.filter(r=>r.k.length).map(r=>{const ks=r.k.filter(o=>!x||o.w.toLowerCase().includes(x)||String(o.m).toLowerCase().includes(x));if(!ks.length)return '';return `<details ${x?'open':''}><summary><b>Bài ${r.i+1}</b> · ${ks.length} từ${r.topic?' · '+esc(r.topic):''}</summary><div class="stw">${ks.map(o=>`<span>${esc(o.w)} <i>${esc(o.m)}</i></span>`).join('')}</div></details>`}).join('')||'<div class="muted">Không tìm thấy.</div>'};
   list('');if($('#stQ'))$('#stQ').oninput=e=>list(e.target.value);
   $('#stCopy').onclick=()=>{const t=rows.filter(r=>r.k.length).map(r=>'Bài '+(r.i+1)+': '+r.k.map(o=>o.w+' – '+o.m).join('; ')).join('\n');(navigator.clipboard?navigator.clipboard.writeText(t||'(chưa có)'):Promise.reject()).then(()=>toast('Đã sao chép.'),()=>toast('Không sao chép được.'))};
+  if(window.QP)QP.mount($('#qpStat'));else{const q=$('#qpStat');if(q)q.remove()}
   if($('#stReview'))$('#stReview').onclick=()=>{const li=rows.find(r=>r.k.length);if(!li)return;L=li.i;MODE='fc';fcLesson=-1;save();render();const u=lessons[L].map((x,i)=>known.has(x.n)?i:-1).filter(i=>i>=0);if(u.length){fcOrder=u;fcI=0;fcFlip=false;renderFC(lessons[L])}window.scrollTo(0,0)};
 }
 function renderFC(items){
@@ -862,7 +866,7 @@ function renderFC(items){
   const flip=()=>{fcFlip=!fcFlip;renderFC(items)};
   const go=d=>{fcI=(fcI+d+fcOrder.length)%fcOrder.length;fcFlip=false;renderFC(items)};
   $('#card').onclick=flip;$('#ff').onclick=flip;$('#fp').onclick=()=>go(-1);$('#fn').onclick=()=>go(1);
-  $('#fk').onclick=()=>{if(known.has(o.n))known.delete(o.n);else{known.add(o.n);const ka=store.get('knownAt',{});ka[o.n]=today();store.set('knownAt',ka)}store.set('known',[...known]);logDay();renderFC(items)};
+  $('#fk').onclick=()=>{if(known.has(o.n))known.delete(o.n);else{known.add(o.n);const ka=store.get('knownAt',{});ka[o.n]=today();store.set('knownAt',ka);if(window.QP)QP.hit(1)}store.set('known',[...known]);logDay();renderFC(items)};
   $('#fpr').onclick=async()=>{const b=$('#fpr'),out=$('#prres');if(REC){try{REC.stop()}catch(e){}return}
     const target=sayText(o.w).toLowerCase().replace(/[^a-z' -]/g,'').trim();b.classList.add('on');out.className='pronres';out.textContent='🎤 Đang nghe… hãy đọc: '+o.w;
     try{const r=await listen('en-US',t=>{out.textContent='🎤 '+t});b.classList.remove('on');
@@ -935,7 +939,9 @@ function renderMCQ(listQ,{hint,numStart,onDone,itemsRef,fn,opt,withNew,showWord,
     if(!ok)b.classList.add('wrong');it.classList.add(ok?'ok':'bad');
     if(q.blank){const bl=it.querySelector('.blank');const ans=q.ans||q.a;bl.textContent=/^\s*<span class="blank">/.test(q.q)?ans.charAt(0).toUpperCase()+ans.slice(1):ans}
     const ex=it.querySelector('.expl');ex.hidden=false;const ev=q.ev||(q.blank&&q.o&&q.o.v)||'';ex.innerHTML=esc(q.e)+(ev?`<span class="exvi2">${esc(ev)}</span>`:'')+(q.o?pron(q.o,true):'');
-    if(!silent){if(ok)delWrong(q.id);else addWrong(q.id);ans[qi]=+b.dataset.i;saveSS();setCur(qi)}
+    if(!silent){if(ok)delWrong(q.id);else addWrong(q.id);ans[qi]=+b.dataset.i;saveSS();setCur(qi);
+      if(window.QP){QP.hit(1);const wid='tv:'+M0+':'+(q.id||('L'+L0+'q'+qi));
+        if(ok)QP.right(wid);else{const r=M0==='read'&&LMETA[L0]&&LMETA[L0].r;QP.addWrong({id:wid,src:'Sổ từ vựng · '+(PART[M0]||'')+' · Bài '+(L0+1),q:plainQ(q.q),vi:q.vi||'',ctx:r?r.t+'\n\n'+r.p.replace(/\[\[(.+?)\]\]/g,'$1'):'',opts:q.opts.slice(),a:q.opts.indexOf(q.a),e:(q.e||'')+(q.ev?' — '+q.ev:'')})}}}
     $('#sc').textContent=`${right}/${listQ.length}`+(done===listQ.length?' · xong':'');};
   listQ.forEach((q,qi)=>{const it=$(`.item[data-q="${qi}"]`);it.querySelectorAll('.opt').forEach(b=>b.onclick=()=>pick(q,qi,it,b))});
   Object.keys(ans).forEach(k=>{const qi=+k,it=$(`.item[data-q="${qi}"]`),b=it&&it.querySelector(`.opt[data-i="${ans[k]}"]`);if(b&&listQ[qi])pick(listQ[qi],qi,it,b,true)});
