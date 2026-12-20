@@ -420,13 +420,27 @@
     document.body.classList.add('exam');
     app.innerHTML = '<div class="qbar"><div class="wrap"><div class="tbox" id="tbox"><small id="tlab"></small><b id="tleft"></b></div><div style="min-width:0;flex:1"><div style="font-weight:700" id="qpos"></div><div class="muted ell" style="font-size:.84rem">' + esc(st.title) + '</div></div><button class="btn sm" id="xExit">Thoát</button><button class="btn sm primary" id="xSubmit">Nộp bài</button></div><div class="prog"><i id="progbar"></i></div></div>' +
       '<main class="wrap" style="padding-top:12px;padding-bottom:30px"><div id="qcard"></div><div class="row qnav"><button class="btn" id="xPrev">← Câu trước</button><span class="spacer"></span><button class="btn primary" id="xNext">Câu sau →</button></div>' +
-      (st.back ? '<div class="card"><div class="row" style="margin-bottom:8px"><b>Bảng câu hỏi</b><span class="spacer"></span><span class="hint" style="margin:0"><span class="lg ans"></span> đã làm <span class="lg"></span> chưa làm</span></div><div class="pal" id="pal"></div></div>' : '<div class="msg info">Bài này <b>không quay lại</b> câu trước: bấm “Câu sau” là chuyển hẳn.</div>') + '</main>';
+      (window.QuizDich ? '<div class="card" id="vocCard"></div>' : '') + (st.back ? '<div class="card"><div class="row" style="margin-bottom:8px"><b>Bảng câu hỏi</b><span class="spacer"></span><span class="hint" style="margin:0"><span class="lg ans"></span> đã làm <span class="lg"></span> chưa làm</span></div><div class="pal" id="pal"></div></div>' : '<div class="msg info">Bài này <b>không quay lại</b> câu trước: bấm “Câu sau” là chuyển hẳn.</div>') + '</main>';
     $('#xExit').onclick = () => { if (confirm('Thoát? Bài làm được giữ lại để làm tiếp, đồng hồ dừng.')) { saveCur(); stopPlay(); TAB = 'banks'; lsSet('td.tab', TAB); render(); } };
     $('#xSubmit').onclick = () => { const blank = st.items.filter((_, k) => !answered(k)).length; if (confirm((blank ? 'Còn ' + blank + ' câu chưa làm. ' : '') + 'Nộp bài?')) finish(''); };
     $('#xPrev').onclick = () => go(st.i - 1);
     $('#xNext').onclick = () => { if (st.i >= st.items.length - 1) { $('#xSubmit').click(); return; } if (!st.back && !answered(st.i) && !confirm('Câu này chưa chọn đáp án. Vẫn sang câu sau (không quay lại được)?')) return; go(st.i + 1); };
     clearInterval(tick); tick = setInterval(onTick, 1000);
-    show(); onTick(true);
+    show(); onTick(true); vocabCard(st, P.banks);
+  }
+  /* v2.6: tổng hợp từ vựng khó trong bài (đoạn văn + câu hỏi + đáp án) */
+  function sessionText(st, banks) {
+    const d = document.createElement('div'); const txt = (h) => { d.innerHTML = h || ''; return (d.innerText || d.textContent || '').replace(/\s+\n/g, '\n').trim(); };
+    const seen = new Set(), out = [];
+    st.items.forEach(it => { const b = banks[it.b]; if (!b) return; const q = b.questions[it.q]; if (!q) return;
+      if (q.g != null && b.groups && b.groups[q.g] && !seen.has(it.b + ':' + q.g)) { seen.add(it.b + ':' + q.g); out.push(txt(b.groups[q.g].stem)); }
+      out.push(txt(q.stem) + (q.type === 'mc' ? ' | ' + q.options.map(txt).join(' | ') : '')); });
+    return out.join('\n');
+  }
+  function vocabCard(st, banks) {
+    const el = $('#vocCard'); if (!el || !window.QuizDich) return;
+    const text = sessionText(st, banks);
+    QuizDich.vocab({ el, key: 'voc' + QuizDich.hash(text), getText: () => text, ask: (sys, pr, onWait) => aiAsk('gemini', sys, pr, null, onWait).then(r => r.text) });
   }
   function stopPlay() { clearInterval(tick); tick = null; P = null; document.body.classList.remove('exam'); }
   function saveCur() { if (P) jset('td.cur', P.st); }
@@ -478,7 +492,7 @@
       const ask = (sys, pr, onWait) => aiAsk('gemini', sys, pr, null, onWait).then(r => r.text);
       if (gr) QuizDich.bind({ kind: 'p', btn: $('#trP'), hlBtn: $('#trPh'), box: $('#trPbox'), textEl: $('#qcard .passage .ptext'), key: 'p' + QuizDich.hash(gr.stem || ''), getText: () => $('#qcard .passage .ptext').innerText, ask });
       const qText = () => { const d = document.createElement('div'); d.innerHTML = q.stem; let t = d.innerText || d.textContent || ''; if (q.type === 'mc') t += '\n' + it.perm.map((o, i) => { d.innerHTML = q.options[o]; return LET[i] + '. ' + (d.innerText || d.textContent || ''); }).join('\n'); return t; };
-      QuizDich.bind({ kind: 'q', btn: $('#trQ'), hlBtn: $('#trQh'), box: $('#trQbox'), textEl: $('#qcard .qstem'), key: 'q' + QuizDich.hash(qText()), getText: qText, ask });
+      QuizDich.bind({ kind: 'q', label: q.type === 'mc' ? '🇻🇳 Dịch câu hỏi & đáp án' : '🇻🇳 Dịch câu hỏi', btn: $('#trQ'), hlBtn: $('#trQh'), box: $('#trQbox'), textEl: $('#qcard .qstem'), key: 'q2' + QuizDich.hash(qText()), getText: qText, ask, optEls: () => $$('#qcard .opt > span') });
     }
     $$('.opt').forEach(btn => btn.onclick = () => {
       const o = +btn.dataset.o;
@@ -529,12 +543,13 @@
         '<div class="ptags">' + Object.keys(rec.parts).sort().map(k => { const p = rec.parts[k], r = p.c / p.n; return '<span class="pill ' + (r >= 0.7 ? 'ok' : r >= 0.5 ? 'warn' : 'bad') + '">' + k + ': ' + p.c + '/' + p.n + '</span>'; }).join('') + '</div>' +
         '<div class="acts" style="margin-top:12px"><button class="btn primary" id="rAgain">↻ Làm lại (trộn mới)</button><button class="btn" id="rBack">Về ngân hàng đề</button></div></div>' +
         (rec.n - rec.c ? '<div class="card"><div class="row"><h3 style="margin:0;flex:1">🤖 Chữa &amp; phân tích câu sai</h3><button class="btn primary" id="rAI">' + (rec.aiReview ? '↻ Phân tích lại' : 'Nhờ AI chữa ' + (rec.n - rec.c) + ' câu sai / bỏ trống') + '</button></div><div class="hint" style="margin:6px 0 0">AI giải thích từng câu: đáp án đúng, vì sao em chọn sai, kiến thức cần nhớ — rồi tổng kết điểm yếu và cách ôn. Dùng mã Gemini miễn phí.</div><div id="rAIOut">' + (rec.aiReview ? '<div class="aians" style="margin-top:10px">' + md(rec.aiReview.text) + '</div><div class="aimeta">Đã lưu · ' + fmtTime(rec.aiReview.at) + ' · <button class="btn sm" id="rAICopy">Sao chép</button></div>' : '') + '</div></div>' : '') +
-        '<div class="card"><div class="row"><h3 style="margin:0;flex:1">Xem lại đề và đáp án</h3><select id="rFilt"><option value="all">Tất cả câu</option><option value="bad">Câu sai + bỏ trống</option><option value="wrong">Chỉ câu sai</option><option value="blank">Chỉ câu bỏ trống</option></select></div>' +
+        (window.QuizDich ? '<div class="card" id="vocCard"></div>' : '') + '<div class="card"><div class="row"><h3 style="margin:0;flex:1">Xem lại đề và đáp án</h3><select id="rFilt"><option value="all">Tất cả câu</option><option value="bad">Câu sai + bỏ trống</option><option value="wrong">Chỉ câu sai</option><option value="blank">Chỉ câu bỏ trống</option></select></div>' +
         '<div class="rvlist">' + (list.length ? list.map(x => reviewHtml(B, st, x.it, x.j, x.d)).join('') : '<div class="hint">Không có câu nào.</div>') + '</div></div>');
       $('#rFilt').value = filt; $('#rFilt').onchange = (e) => { filt = e.target.value; draw(); };
       $('#rAgain').onclick = () => { TAB = 'make'; lsSet('td.tab', TAB); jset('td.pick', st.banks); render(); };
       $('#rBack').onclick = () => { TAB = 'banks'; lsSet('td.tab', TAB); render(); };
       if ($('#rAI')) $('#rAI').onclick = () => aiWrong(rec, B);
+      vocabCard(st, B);
       if ($('#rAICopy')) $('#rAICopy').onclick = () => copy(rec.aiReview.text);
     };
     draw(); window.scrollTo(0, 0);
