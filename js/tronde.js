@@ -469,8 +469,17 @@
     }
     const fb = lock && st.each ? '<div class="msg ' + (isRight(it, a) ? 'ok">✔ Đúng rồi!' : 'bad">✘ Chưa đúng. Đáp án đúng: <b>' + (q.type === 'mc' ? q.correct.map(o => LET[it.perm.indexOf(o)]).join(', ') : q.blanks.map(x => x[0]).join('; ')) + '</b>') + '</div>' : '';
     const check = st.each && !lock && (multi || q.type === 'fill') ? '<button class="btn" id="xCheck">Kiểm tra đáp án</button>' : '';
-    $('#qcard').innerHTML = (gr ? '<details class="card passage" open><summary><b>' + esc(gr.title || 'Đoạn văn') + '</b> <span class="hint" style="margin:0">(bấm để thu gọn)</span></summary><div class="ptext">' + (gr.stem || '') + '</div></details>' : '') +
-      '<div class="card qc"><div class="row" style="gap:6px;margin-bottom:6px"><b>Câu ' + (k + 1) + ' / ' + st.items.length + '</b>' + (q.part ? '<span class="pill">Part ' + q.part + '</span>' : '') + '</div><div class="qstem">' + q.stem + '</div>' + body + check + fb + '</div>';
+    const DCH = !!window.QuizDich;
+    $('#qcard').innerHTML = (gr ? '<details class="card passage" open><summary><b>' + esc(gr.title || 'Đoạn văn') + '</b> <span class="hint" style="margin:0">(bấm để thu gọn)</span></summary><div class="ptext">' + (gr.stem || '') + '</div>' +
+        (DCH ? '<div class="trbar"><button class="btn sm" id="trP"></button><button class="btn sm" id="trPh" hidden>🖍 Tô từ mới</button></div><div class="trbox" id="trPbox" hidden></div>' : '') + '</details>' : '') +
+      '<div class="card qc"><div class="row" style="gap:6px;margin-bottom:6px"><b>Câu ' + (k + 1) + ' / ' + st.items.length + '</b>' + (q.part ? '<span class="pill">Part ' + q.part + '</span>' : '') + '</div><div class="qstem">' + q.stem + '</div>' + body + check + fb +
+      (DCH ? '<div class="trbar"><button class="btn sm" id="trQ"></button><button class="btn sm" id="trQh" hidden>🖍 Tô từ mới</button></div><div class="trbox" id="trQbox" hidden></div>' : '') + '</div>';
+    if (DCH) {
+      const ask = (sys, pr, onWait) => aiAsk('gemini', sys, pr, null, onWait).then(r => r.text);
+      if (gr) QuizDich.bind({ kind: 'p', btn: $('#trP'), hlBtn: $('#trPh'), box: $('#trPbox'), textEl: $('#qcard .passage .ptext'), key: 'p' + QuizDich.hash(gr.stem || ''), getText: () => $('#qcard .passage .ptext').innerText, ask });
+      const qText = () => { const d = document.createElement('div'); d.innerHTML = q.stem; let t = d.innerText || d.textContent || ''; if (q.type === 'mc') t += '\n' + it.perm.map((o, i) => { d.innerHTML = q.options[o]; return LET[i] + '. ' + (d.innerText || d.textContent || ''); }).join('\n'); return t; };
+      QuizDich.bind({ kind: 'q', btn: $('#trQ'), hlBtn: $('#trQh'), box: $('#trQbox'), textEl: $('#qcard .qstem'), key: 'q' + QuizDich.hash(qText()), getText: qText, ask });
+    }
     $$('.opt').forEach(btn => btn.onclick = () => {
       const o = +btn.dataset.o;
       if (multi) { const cur = new Set(Array.isArray(st.ans[k]) ? st.ans[k] : []); cur.has(o) ? cur.delete(o) : cur.add(o); st.ans[k] = Array.from(cur); }

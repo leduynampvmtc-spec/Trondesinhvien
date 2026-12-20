@@ -315,7 +315,7 @@
       '<div class="wrap bkwrap">' +
       (S.secs.length > 1 ? '<div class="bktabs">' + S.secs.map(k => '<button class="bktab" data-sec="' + k + '">' + (k === 'L' ? '🎧 Listening · câu ' : '📖 Reading · câu ') + rng(k) + '</button>').join('') + '</div>' : '') +
       '<div class="card bkaud hide" id="bkAud"></div>' +
-      '<div class="bkmain"><div class="card bkview"><div class="bkbar"><button class="btn sm" id="pgPrev">◀</button><select id="pgSel"></select><button class="btn sm" id="pgNext">▶</button><span class="spacer"></span><button class="btn sm" id="zOut" title="Thu nhỏ">−</button><button class="btn sm" id="zIn" title="Phóng to">+</button></div><div class="bkimg" id="bkImg"></div></div>' +
+      '<div class="bkmain"><div class="card bkview"><div class="bkbar"><button class="btn sm" id="pgPrev">◀</button><select id="pgSel"></select><button class="btn sm" id="pgNext">▶</button><span class="spacer"></span><button class="btn sm" id="zOut" title="Thu nhỏ">−</button><button class="btn sm" id="zIn" title="Phóng to">+</button></div><div class="bkimg" id="bkImg"></div><div class="trbar" id="trPgBar" hidden><button class="btn sm" id="trPg"></button><span class="hint" style="margin:0;align-self:center">AI dịch đoạn văn &amp; câu hỏi trên trang, kèm từ mới</span></div><div class="trbox" id="trPgBox" hidden></div></div>' +
       '<div class="card bksheet"><div class="row" style="margin-bottom:6px"><b id="shTitle">Phiếu trả lời</b><span class="spacer"></span>' + (!EXAM() && !REVIEW() ? '<button class="btn sm" id="shKey">👁 Đáp án trang này</button>' : '') + '<button class="btn sm" id="shAll">Phiếu đầy đủ</button></div><div id="bkSheet"></div><div class="bknav"><button class="btn" id="pgPrev2">← Trang trước</button><button class="btn primary" id="pgNext2">Trang sau →</button></div></div></div>' +
       '<div class="card hide" id="palCard"><div class="row" style="margin-bottom:8px"><b>Phiếu trả lời đầy đủ</b><span class="spacer"></span><span class="hint" style="margin:0">' + (REVIEW() ? '<span class="lg ok"></span> đúng <span class="lg bad"></span> sai <span class="lg"></span> bỏ trống' : '<span class="lg ans"></span> đã chọn <span class="lg"></span> chưa chọn') + '</span></div><div class="pal bkpal" id="pal"></div></div>' +
       '<div style="max-width:860px;margin:16px auto 30px">' + QA.AUTHOR_HTML + '</div></div>';
@@ -447,7 +447,15 @@
     $('#pgNext2').textContent = at === pages.length - 1 ? (last ? (REVIEW() ? 'Hết' : 'Nộp bài ✓') : 'Sang phần Đọc →') : 'Trang sau →';
     $('#pgNext2').disabled = $('#pgNext').disabled = last && REVIEW();
     $('#pgPrev2').textContent = lockBack ? '🔒 Không quay lại' : '← Trang trước';
-    renderSheet(); saveCur();
+    renderSheet(); saveCur(); bindDich(pi, pg);
+  }
+  /* v2.6: dịch trang Reading bằng AI (gửi ảnh trang cho Gemini). Thi thử thì chỉ dùng khi xem lại bài. */
+  function bindDich(pi, pg) {
+    const bar = $('#trPgBar'), box = $('#trPgBox'); if (!bar || !box) return;
+    const ok = !!(window.QuizDich && window.QuizGemini && pg && pg.id) && S.st.sec === 'R' && (!EXAM() || REVIEW());
+    bar.hidden = !ok; box.hidden = true; box.innerHTML = ''; if (!ok) return;
+    QuizDich.bind({ kind: 'page', btn: $('#trPg'), box, key: 'pg' + pg.id, getText: () => '',
+      ask: async (sys, pr, onWait) => { const x = await pageB64(pg.id); const r = await QuizGemini.ask(sys, [{ text: pr }, { inline_data: { mime_type: x.mime, data: x.data } }], null, onWait); return r.text; } });
   }
 
   /* -------------------------------- phiếu trả lời -------------------------------- */
