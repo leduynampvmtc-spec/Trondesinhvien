@@ -234,3 +234,6 @@ mark.nwd[data-open="1"]::after { content: " (" attr(data-m) ")"; font-weight: 50
 .nwoff mark.nwd { background: none; padding: 0; color: inherit; }
 .nwoff mark.nwd[data-open="1"]::after { content: none; }
 [hidden] { display: none !important; }
+.otvi { display: block; font-size: .86em; color: var(--muted); font-weight: 400; margin-top: 2px; }
+.voctbl td, .voctbl th { vertical-align: top; }
+.voctbl .spk { border: 0; background: none; cursor: pointer; font-size: 1rem; padding: 0; }
