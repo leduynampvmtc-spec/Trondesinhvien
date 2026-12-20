@@ -97,7 +97,21 @@
     return '<div style="overflow:auto"><table class="tbl voctbl"><tr><th>#</th><th>Từ</th><th>Nghĩa</th><th>Ví dụ trong bài</th></tr>' + ws.map((w, i) =>
       '<tr><td>' + (i + 1) + '</td><td><button class="spk" data-say="' + esc(w.w) + '" title="Nghe">🔊</button> <b>' + esc(w.w) + '</b>' + (w.p ? ' <i class="muted">' + esc(w.p) + '</i>' : '') + (w.ipa ? '<div class="muted" style="font-size:.85em">' + esc(w.ipa) + '</div>' : '') + '</td><td>' + esc(w.m) + '</td><td class="muted" style="font-size:.9em">' + esc(w.ex || '') + '</td></tr>').join('') + '</table></div>';
   }
-  /** o = { el (thẻ chứa), key, getText(), ask(sys, prompt, onWait) → Promise<string> } */
+  const VQ = {};   // các lượt tổng hợp từ vựng đang chạy nền, theo key
+  const VOC_P = (text) => 'Dưới đây là nội dung một bài luyện TOEIC Reading (đoạn văn, câu hỏi, phương án). Hãy liệt kê 20–40 từ/cụm từ TOEIC khó, đáng học nhất xuất hiện trong bài (mức B1 trở lên; bỏ từ quá dễ và tên riêng), theo thứ tự xuất hiện, không trùng nhau. Trả về đúng dạng JSON: {"words":[{"w":"từ ở dạng gốc (cụm từ giữ nguyên)","p":"n/v/adj/adv/phr","ipa":"/phiên âm Anh-Mỹ/","m":"nghĩa tiếng Việt ngắn gọn theo ngữ cảnh","ex":"câu hoặc cụm ngắn trong bài có chứa từ đó"}]}\n\nNỘI DUNG:\n' + text.slice(0, 14000);
+  function vocabFetch(o, onWait) {
+    if (VQ[o.key]) return VQ[o.key];
+    VQ[o.key] = (async () => {
+      const t = await o.ask(SYS, VOC_P(o.getText()), onWait);
+      let s = String(t || '').replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, ''); const a = s.indexOf('{'), b = s.lastIndexOf('}');
+      const j = JSON.parse(s.slice(a, b + 1)); const ws = (j.words || []).filter(w => w && w.w && w.m).slice(0, 60);
+      if (!ws.length) throw new Error('AI chưa trả về danh sách. Thử lại.');
+      setC(o.key, { words: ws }); return ws;
+    })();
+    VQ[o.key].catch(() => {}).then(() => { delete VQ[o.key]; });
+    return VQ[o.key];
+  }
+  /** o = { el (thẻ chứa), key, getText(), ask(sys, prompt, onWait) → Promise<string>, auto: 'prefetch' (tự tổng hợp nền khi đang làm bài) | 'show' (trang kết quả: tự hiện) } */
   function vocab(o) {
     const el = o.el; if (!el) return;
     const head = '<div class="row" style="gap:8px;flex-wrap:wrap"><h3 style="margin:0;flex:1;min-width:180px">📚 Từ vựng khó trong bài</h3><button class="btn sm" id="vocGo"></button><button class="btn sm" id="vocCopy" hidden>Sao chép</button></div><div class="hint" style="margin:4px 0 0">AI chọn các từ/cụm từ TOEIC khó trong các đoạn văn, câu hỏi và đáp án của bài, kèm phiên âm, nghĩa và câu ví dụ lấy từ bài.</div><div id="vocOut" style="margin-top:8px"></div>';
@@ -110,17 +124,15 @@
       cp.onclick = () => { const t = ws.map((w, i) => (i + 1) + '. ' + w.w + (w.p ? ' (' + w.p + ')' : '') + (w.ipa ? ' ' + w.ipa : '') + ': ' + w.m + (w.ex ? '\n   VD: ' + w.ex : '')).join('\n'); try { navigator.clipboard.writeText(t); cp.textContent = 'Đã chép ✓'; } catch (e) { /* bỏ qua */ } };
     };
     const c0 = getC(o.key); go.textContent = c0 ? 'Xem danh sách' : '🤖 Tạo danh sách';
+    const hint = el.querySelector('.hint');
     go.onclick = async () => {
       if (shown) { out.innerHTML = ''; shown = false; go.textContent = 'Xem danh sách'; cp.hidden = true; return; }
       const c = getC(o.key); if (c && c.words) { render(c.words); return; }
       const text = o.getText(); if (!text.trim()) { out.innerHTML = '<div class="hint">Bài này không có chữ để tìm từ vựng.</div>'; return; }
       go.disabled = true; out.innerHTML = '<div class="muted aicur">AI đang tìm từ vựng khó…</div>';
       try {
-        const t = await o.ask(SYS, 'Dưới đây là nội dung một bài luyện TOEIC Reading (đoạn văn, câu hỏi, phương án). Hãy liệt kê 20–40 từ/cụm từ TOEIC khó, đáng học nhất xuất hiện trong bài (mức B1 trở lên; bỏ từ quá dễ và tên riêng), theo thứ tự xuất hiện, không trùng nhau. Trả về đúng dạng JSON: {"words":[{"w":"từ ở dạng gốc (cụm từ giữ nguyên)","p":"n/v/adj/adv/phr","ipa":"/phiên âm Anh-Mỹ/","m":"nghĩa tiếng Việt ngắn gọn theo ngữ cảnh","ex":"câu hoặc cụm ngắn trong bài có chứa từ đó"}]}\n\nNỘI DUNG:\n' + text.slice(0, 14000), (w) => { out.innerHTML = '<div class="muted">' + esc(w) + '</div>'; });
-        let s = String(t || '').replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, ''); const a = s.indexOf('{'), b = s.lastIndexOf('}');
-        const j = JSON.parse(s.slice(a, b + 1)); const ws = (j.words || []).filter(w => w && w.w && w.m).slice(0, 60);
-        if (!ws.length) throw new Error('AI chưa trả về danh sách. Thử lại.');
-        setC(o.key, { words: ws }); render(ws);
+        const ws = await vocabFetch(o, (w) => { out.innerHTML = '<div class="muted">' + esc(w) + '</div>'; });
+        if (el.isConnected) render(ws);
       } catch (e) {
         if (e && e.name === 'AbortError') { out.innerHTML = ''; return; }
         out.innerHTML = e && e.message === 'NOKEY' ? '<div class="msg warn" style="margin:0">Chưa có mã Google Gemini (miễn phí). Thêm mã ở mục <b>⚙️ Mã AI</b> rồi bấm lại.</div>'
@@ -128,6 +140,13 @@
         const rb = out.querySelector('button'); if (rb) rb.onclick = () => go.click();
       } finally { go.disabled = false; }
     };
+    // Tự động: trang kết quả thì hiện luôn; khi đang làm bài thì AI tổng hợp nền, xong thì báo "đã sẵn sàng"
+    if (o.auto === 'show') { if (o.getText().trim()) go.click(); }
+    else if (o.auto === 'prefetch' && !c0 && o.getText().trim()) {
+      hint.textContent = '⏳ AI đang tổng hợp từ vựng khó của bài ở chế độ nền — em cứ làm bài tiếp, cuối bài sẽ có danh sách.';
+      setTimeout(() => { vocabFetch(o).then(() => { if (el.isConnected && !shown) { go.textContent = 'Xem danh sách ✓'; hint.textContent = '✓ Đã tổng hợp xong — xem ngay hoặc xem ở trang kết quả sau khi nộp bài.'; } })
+        .catch(() => { if (el.isConnected) hint.textContent = 'Chưa tổng hợp được tự động (chưa có mã AI hoặc mạng). Bấm “🤖 Tạo danh sách” để thử lại.'; }); }, 2500);
+    }
   }
   root.QuizDich = { bind, mark, parse, prompt, hash, SYS, get: getC, vocab, say };
 })(window);

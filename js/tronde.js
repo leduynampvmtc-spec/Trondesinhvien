@@ -426,7 +426,7 @@
     $('#xPrev').onclick = () => go(st.i - 1);
     $('#xNext').onclick = () => { if (st.i >= st.items.length - 1) { $('#xSubmit').click(); return; } if (!st.back && !answered(st.i) && !confirm('Câu này chưa chọn đáp án. Vẫn sang câu sau (không quay lại được)?')) return; go(st.i + 1); };
     clearInterval(tick); tick = setInterval(onTick, 1000);
-    show(); onTick(true); vocabCard(st, P.banks);
+    show(); onTick(true); vocabCard(st, P.banks, 'prefetch');
   }
   /* v2.6: tổng hợp từ vựng khó trong bài (đoạn văn + câu hỏi + đáp án) */
   function sessionText(st, banks) {
@@ -437,10 +437,10 @@
       out.push(txt(q.stem) + (q.type === 'mc' ? ' | ' + q.options.map(txt).join(' | ') : '')); });
     return out.join('\n');
   }
-  function vocabCard(st, banks) {
+  function vocabCard(st, banks, auto) {
     const el = $('#vocCard'); if (!el || !window.QuizDich) return;
     const text = sessionText(st, banks);
-    QuizDich.vocab({ el, key: 'voc' + QuizDich.hash(text), getText: () => text, ask: (sys, pr, onWait) => aiAsk('gemini', sys, pr, null, onWait).then(r => r.text) });
+    QuizDich.vocab({ el, auto, key: 'voc' + QuizDich.hash(text), getText: () => text, ask: (sys, pr, onWait) => aiAsk('gemini', sys, pr, null, onWait, true).then(r => r.text) });
   }
   function stopPlay() { clearInterval(tick); tick = null; P = null; document.body.classList.remove('exam'); }
   function saveCur() { if (P) jset('td.cur', P.st); }
@@ -549,7 +549,7 @@
       $('#rAgain').onclick = () => { TAB = 'make'; lsSet('td.tab', TAB); jset('td.pick', st.banks); render(); };
       $('#rBack').onclick = () => { TAB = 'banks'; lsSet('td.tab', TAB); render(); };
       if ($('#rAI')) $('#rAI').onclick = () => aiWrong(rec, B);
-      vocabCard(st, B);
+      vocabCard(st, B, 'show');
       if ($('#rAICopy')) $('#rAICopy').onclick = () => copy(rec.aiReview.text);
     };
     draw(); window.scrollTo(0, 0);
@@ -671,9 +671,9 @@
     return 'Không gọi được AI (lỗi ' + st + ').';
   }
   let aiCtl = null;
-  async function aiAsk(p, sys, prompt, onText, onWait) {
+  async function aiAsk(p, sys, prompt, onText, onWait, own) {
     const key = AI[p].getKey(); if (!key) throw new Error('NOKEY');
-    if (aiCtl) aiCtl.abort(); const ctl = aiCtl = new AbortController();
+    let ctl; if (own) ctl = new AbortController(); else { if (aiCtl) aiCtl.abort(); ctl = aiCtl = new AbortController(); }   // own: chạy nền riêng (tổng hợp từ vựng), không bị lượt hỏi khác cắt ngang
     const readSSE = async (r, pick) => {
       const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '', out = '';
       while (true) {
