@@ -56,6 +56,12 @@
   .ab[disabled] { cursor: default; opacity: 1; }
   .pal { display: grid; grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); gap: 7px; }
   .pb { height: 38px; border-radius: 9px; border: 1.5px solid var(--line); background: var(--card); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
+  .pb { position: relative; }
+  .pb.flg::after { content: '⭐'; position: absolute; top: -8px; right: -6px; font-size: .72rem; }
+  .flbtn.on { background: #fff4d6; border-color: #e8a317; color: #8a5a00; }
+  .fl { width: 34px; height: 34px; border-radius: 50%; border: 1.5px dashed var(--line); background: none; cursor: pointer; font-size: .95rem; filter: grayscale(1); opacity: .55; margin-left: auto; }
+  .fl.on { filter: none; opacity: 1; border-style: solid; border-color: #e8a317; background: #fff4d6; }
+  .rv.flg b::after { content: '⭐'; font-size: .7rem; }
   .pb.ans { background: var(--brand-2); border-color: var(--brand-2); color: #fff; }
   .pb.ok { background: var(--ok); border-color: var(--ok); color: #fff; } .pb.bad { background: var(--bad); border-color: var(--bad); color: #fff; }
   .lg { display: inline-block; width: 12px; height: 12px; border-radius: 3px; border: 1.5px solid var(--line); vertical-align: -1px; margin: 0 3px 0 8px; }
@@ -83,6 +89,7 @@
 <script src="js/gemini.js"></script>
 <script src="js/bgwork.js"></script>
 <script src="js/dich.js"></script>
+<script src="js/progress.js"></script>
 <script src="js/luyende.js"></script>
 <script>if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});</script>
 </body>

@@ -55,13 +55,14 @@
 </section>
 <main class="wrap">
   <div class="apps">
+    <section class="app" style="grid-column:1/-1;border-top:6px solid #e8662a"><div class="row" style="gap:8px"><h2 style="margin:0;flex:1">Tiến độ học của em</h2><a class="btn sm" href="onsai.html">📒 Sổ câu sai</a></div><div id="qpHome"></div></section>
     <section class="app vocab">
       <a class="hd" href="tuvung/index.html"><img src="tuvung/icon-192.png" alt=""><div><h2>Sổ từ vựng TOEIC</h2><div class="sub">Từ vựng, ngữ pháp, đọc hiểu</div></div></a>
       <ul>
         <li>1.184 từ TOEIC: loại từ, phiên âm, nghe đọc, từ đồng / trái nghĩa</li>
         <li>Flashcard, điền từ, làm lại câu sai, trộn câu mỗi lần</li>
         <li>Đọc hiểu, ngữ pháp Part 5, tra từ Anh–Việt / Việt–Anh</li>
-        <li><b>Mới:</b> 🤖 Hỏi AI giải thích từ, câu, câu Part 5 bằng tiếng Việt</li>
+        <li>🤖 Hỏi AI ngay câu đang làm; dịch song ngữ, tô từ mới; tự dán đoạn vừa sao chép để dịch</li>
       </ul>
       <a class="btn primary go" href="tuvung/index.html" style="background:#e8a317;border-color:#e8a317;color:#2a1d00">Mở Sổ từ vựng TOEIC →</a>
     </section>
@@ -71,9 +72,11 @@
         <li>Tự nạp bộ đề em có: từng bộ, hoặc nhiều bộ một lúc (file .zip / cả thư mục)</li>
         <li><b>Thi thử</b> như thi thật: trang tự lật theo file nghe, không quay lại trang đã qua; phần Đọc 75 phút, xem lại tự do</li>
         <li><b>Luyện tập</b>: quay lại trang trước, nghe lại, tua, xem đáp án từng trang</li>
-        <li>Chấm điểm ngay, điểm TOEIC ước tính, xem lại câu sai; lưu trên máy, không cần mạng</li>
+        <li>Chấm điểm ngay, điểm TOEIC ước tính, <b>biểu đồ điểm</b> các lần thi; ⭐ đánh dấu câu chưa chắc</li>
+        <li>Thoát giữa chừng: lưu bài &amp; đồng hồ, mở lại làm tiếp</li>
       </ul>
       <a class="btn primary go" href="luyende.html">Mở Luyện đề TOEIC →</a>
+    </section>
     <section class="app mix">
       <a class="hd" href="tronde.html"><img src="img/icon-192.png" alt=""><div><h2>Trộn đề &amp; luyện Reading</h2><div class="sub">Part 5 · 6 · 7 — có AI phân tích đề</div></div></a>
       <ul>
@@ -91,10 +94,12 @@
     <a class="btn" id="apkHome" href="https://github.com/leduynampvmtc-spec/Trondesinhvien/releases/download/apk/TuHocToeic-Android.apk">🤖 Tải app Android (.apk)</a>
   </div>
 </main>
-<footer class="foot" style="margin-top:30px"><div class="wrap row"><div id="authorBox"></div><span class="spacer"></span><span>Tự học TOEIC · v2.9</span></div></footer>
+<footer class="foot" style="margin-top:30px"><div class="wrap row"><div id="authorBox"></div><span class="spacer"></span><span>Tự học TOEIC · v3.0</span></div></footer>
 <script src="js/config.js"></script>
 <script src="js/common.js"></script>
+<script src="js/progress.js"></script>
 <script>
+  QP.mount(QA.$('#qpHome'));
   QA.$('#authorBox').innerHTML = QA.AUTHOR_HTML;
   if (/TronDeThiApp\//.test(navigator.userAgent)) QA.$('#apkHome').remove();
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
