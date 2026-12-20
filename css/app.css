@@ -221,3 +221,16 @@ img.drvimg { max-width: 100%; height: auto; display: block; margin: 6px auto; bo
 .btn.yel { background: #f5b301; border-color: #e0a200; color: #3a2a00; font-weight: 600; }
 .btn.yel:hover { background: #ffc21a; }
 .msg.relow { background: #fff6d6; border: 1px solid #f0c94a; color: #5a4300; }
+/* v2.6: dịch bằng AI + tô từ mới */
+.trbar { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.trbar .btn.on { background: var(--brand-2); color: #fff; border-color: var(--brand-2); }
+.trbox { margin-top: 8px; padding: 10px 12px; border-radius: 10px; background: var(--card, #fff); border: 1px dashed var(--line); font-size: .95rem; line-height: 1.6; }
+.trbox .trvi p { margin: 0 0 8px; }
+.trwords { margin-top: 6px; font-size: .88rem; display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+.trw { background: var(--soft); border-radius: 8px; padding: 2px 8px; }
+.trw i { color: var(--muted); font-size: .8em; }
+mark.nwd { background: #FFE45C; color: #1a1a1a; border-radius: 3px; padding: 0 2px; cursor: help; }
+mark.nwd[data-open="1"]::after { content: " (" attr(data-m) ")"; font-weight: 500; color: #8a5a00; }
+.nwoff mark.nwd { background: none; padding: 0; color: inherit; }
+.nwoff mark.nwd[data-open="1"]::after { content: none; }
+[hidden] { display: none !important; }
