@@ -658,9 +658,15 @@
       const km = parseKey(st.keyText), parts = parseParts(st.partsTxt || STD_PARTS);
       const nums = Object.keys(km).map(Number).filter(n => partOf(parts, n)).sort((a, b) => a - b);
       const btn = $('#bkSave') || {}; btn.disabled = true;
-      const up = (t) => { const e = $('#bkUp'); if (e) e.textContent = t; if (batch) batch(t); };
+      // v2.7: bộ đề đã có (cùng số trang + cùng đáp án) → bỏ qua, không nạp lại
+      const keyStr = nums.map(n => { const pt = partOf(parts, n), nOpt = pt === 2 ? 3 : 4, c = km[n]; return n + ':' + (c >= 0 && c < nOpt ? c : -1); }).join(',');
+      const sig = st.pages.length + '|' + keyStr + (/:(0|1|2|3)(,|$)/.test(keyStr) ? '' : '|' + (st.name || '') + '|' + st.pdfs.map(p => p.file.name).join(','));
+      if (ctx.findDup) { const d = await ctx.findDup(sig); if (d) { btn.disabled = false; if (batch) { const e = new Error('đã có trong máy ("' + d.name + '") — bỏ qua, không nạp lại'); e.dup = true; throw e; } toast('Bộ đề này đã có trong máy ("' + d.name + '") — bỏ qua, không nạp lại', 'warn'); ctx.closeModal(); return false; } }
+      if (ctx.bgStart && !batch) ctx.bgStart('Đang lưu bộ đề ' + (st.name || ''));
+      const up = (t) => { const e = $('#bkUp'); if (e) e.textContent = t; if (batch) batch(t); if (t && ctx.bgSet) ctx.bgSet(t); };
       const bank = { id: 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: (st.name || 'Đề TOEIC').trim(), file: st.pdfs.map(p => p.file.name).join(', '), addedAt: Date.now(), groups: [], audio: {}, questions: [],
         book: { parts: {}, partsTxt: st.partsTxt || STD_PARTS, pages: st.pages.map(p => ({ id: null, sec: p.sec, file: p.file, n: p.n, w: p.w, h: p.h, first: p.first, thumb: p.thumb })) } };
+      bank.sig = sig;
       try {
         // 1) ảnh trang đề (3 trang song song)
         let done = 0, k = 0;
@@ -699,7 +705,7 @@
           bank.audio[a.file.name] = { id: r.id, name: a.file.name, size: a.file.size };
           bank.book.parts[a.part] = a.file.name;
         }
-      } catch (e) { up(''); if (batch) throw e; toast((LOC ? 'Lưu chưa xong: ' : 'Tải lên chưa xong: ') + e.message + ' — bấm lưu lại để thử tiếp', 'bad'); btn.disabled = false; return false; }
+      } catch (e) { up(''); if (ctx.bgDone && !batch) ctx.bgDone(); if (batch) throw e; toast((LOC ? 'Lưu chưa xong: ' : 'Tải lên chưa xong: ') + e.message + ' — bấm lưu lại để thử tiếp', 'bad'); btn.disabled = false; return false; }
       bank.questions = nums.map(n => {
         const pt = partOf(parts, n), nOpt = pt === 2 ? 3 : 4, c = km[n];
         const q = { n, num: n, type: 'mc', stem: '', text: '', options: Array(nOpt).fill(''), correct: c >= 0 && c < nOpt ? [c] : [], skill: skillOfPart(pt), part: pt, pts: null };
@@ -709,6 +715,7 @@
       assignPages(bank);
       up('');
       await ctx.created(bank, batch ? { quiet: true } : null);
+      if (ctx.bgDone && !batch) ctx.bgDone();
       if (lastMulti && st.curTest) lastMulti.done[st.curTest] = true;
       if (batch) return bank;
       ctx.closeModal();
@@ -719,13 +726,15 @@
     async function runBatch() {
       if (!lastMulti || !ctx.needConn()) return;
       const todo = lastMulti.tests.filter(n => !lastMulti.done[n]);
-      const report = [];
+      const report = []; let dupN = 0;
+      if (ctx.bgStart) ctx.bgStart('Đang nạp ' + todo.length + ' bộ đề…');
+      try {
       const box = () => $('#bkBatch');
       const show = (cur) => { const b = box(); if (b) b.innerHTML = '<div class="batchrep">' + report.map(r => '<div class="msg ' + r[0] + '">' + r[1] + '</div>').join('') + (cur ? '<div class="msg info">⏳ ' + cur + '</div>' : '') + '</div>'; };
       for (let k = 0; k < todo.length; k++) {
         const n = todo[k], T = 'Test ' + String(n).padStart(2, '0');
         Object.assign(st, { pdfs: [], auds: [], keyImgs: [], keyText: '', name: '', pages: [], rendered: false, firstLists: null, msgs: [], curTest: n, ansBlocks: {}, ansTest: 0, lcDefault: false });
-        render(); show(T + ' (' + (k + 1) + '/' + todo.length + '): đang lấy file…');
+        render(); show(T + ' (' + (k + 1) + '/' + todo.length + '): đang lấy file…'); if (ctx.bgSet) ctx.bgSet('Đang nạp ' + T + ' (' + (k + 1) + '/' + todo.length + ')');
         try {
           await addFiles(await extractTest(lastMulti, n), true); show(T + ': đang đọc trang đề…');
           if (!st.pdfs.length) throw new Error('không có file PDF đề');
@@ -736,10 +745,11 @@
           const noMap = ['L', 'R'].filter(s => bank.book.pages.some(p => p.sec === s) && !bank.book.pages.some(p => p.sec === s && p.first != null));
           const warn = nk < 200 || noMap.length || (!parts && st.pdfs.some(p => p.sec !== 'R'));
           report.push([warn ? 'warn' : 'ok', '<b>' + T + '</b> → "' + esc(bank.name) + '": ' + bank.book.pages.length + ' trang, ' + nk + '/200 đáp án' + (nk < 200 ? ' <b>(thiếu ' + (200 - nk) + ' — mở ngân hàng để gõ thêm)</b>' : '') + ', file nghe ' + (parts ? parts + ' Part' : '<b>chưa có</b>') + (st.lcDefault ? ', câu đầu trang LC điền theo bố cục ETS chuẩn' : '') + (noMap.length ? ', <b>chưa có số câu đầu mỗi trang ' + noMap.map(s => s === 'L' ? 'LC' : 'RC').join(', ') + '</b> (' + (LOC ? 'bấm Sửa đáp án ở bộ đề' : 'mở ngân hàng') + ', điền ô “câu đầu mỗi trang” — vd RC: 101, 109, 121…)' : '') + '.']);
-        } catch (e) { report.push(['bad', '<b>' + T + '</b>: chưa nạp được — ' + esc(e.message) + ' (bấm Nạp tất cả để thử lại các đề còn lại).']); }
+        } catch (e) { if (e && e.dup) { dupN++; lastMulti.done[n] = true; report.push(['info', '<b>' + T + '</b>: ' + esc(e.message) + '.']); } else report.push(['bad', '<b>' + T + '</b>: chưa nạp được — ' + esc(e.message) + ' (bấm Nạp tất cả để thử lại các đề còn lại).']); }
         show(k + 1 < todo.length ? 'chuẩn bị đề tiếp theo…' : '');
       }
-      const okN = report.filter(r => r[0] !== 'bad').length;
+      } finally { if (ctx.bgDone) ctx.bgDone(); }
+      const okN = report.filter(r => r[0] !== 'bad' && r[0] !== 'info').length + dupN;
       Object.assign(st, { pdfs: [], auds: [], keyText: '', pages: [], rendered: false, msgs: [['ok', 'Đã nạp xong <b>' + okN + '/' + todo.length + '</b> đề. ' + (LOC ? 'Bấm <b>Đóng</b> để về danh sách bộ đề và bắt đầu luyện.' : 'Các ngân hàng đã có trong danh sách “Ngân hàng đã nạp”; sang tab <b>2. Tạo đề &amp; link</b> để tạo bài thi cho từng đề.')]], curTest: 0 });
       render(); show(''); toast('Đã nạp ' + okN + '/' + todo.length + ' đề', okN === todo.length ? 'ok' : 'warn');
     }

@@ -152,8 +152,16 @@
     },
     created: async (bank) => { await DB.put('sets', bank); },
     saveBanks: async () => { if (editing) { await DB.put('sets', editing); editing = null; renderLib(); } },
-    audioPanel: () => '', bindAudioPanel: () => {}
+    audioPanel: () => '', bindAudioPanel: () => {},
+    // v2.7: chạy nền khi nạp + bỏ qua bộ đề trùng
+    bgStart: (t) => { if (window.QuizBG) QuizBG.start(t); }, bgSet: (t) => { if (window.QuizBG) QuizBG.set(t); }, bgDone: () => { if (window.QuizBG) QuizBG.done(); if (!document.querySelector('#modal.on') && !S) renderLib(); },
+    findDup: async (sig) => (await DB.all('sets')).find(s => setSig(s) === sig) || null
   };
+  function setSig(s) {
+    if (s.sig) return s.sig;
+    const keyStr = s.questions.map(q => q.num + ':' + (q.correct && q.correct.length ? q.correct[0] : -1)).join(',');
+    return (s.book ? s.book.pages.length : 0) + '|' + keyStr + (/:(0|1|2|3)(,|$)/.test(keyStr) ? '' : '|' + s.name + '|' + (s.file || ''));
+  }
 
   /* ============================== danh sách bộ đề ============================== */
   const curKey = (id) => 'tl.cur.' + id;
@@ -173,7 +181,7 @@
       const noKey = s.questions.filter(q => !q.correct.length).length;
       const noPg = nL && !s.questions.some(q => q.skill === 'L' && q.page != null);
       const aud = !nL ? '' : !pk.length ? '<span class="pill bad">chưa có file nghe</span>' : mk.length ? '<span class="pill ok">tự lật trang theo từng câu nghe</span>' : '<span class="pill">file nghe ' + (pk.includes('all') ? 'liền 1 file' : pk.length + ' Part') + ' · dò mốc lật trang khi làm lần đầu</span>';
-      return '<div class="card setc" data-set="' + s.id + '"><div class="row" style="align-items:flex-start"><div style="min-width:0;flex:1"><h3>' + esc(s.name) + '</h3>' +
+      return '<div class="card setc" data-set="' + s.id + '"><div class="row" style="align-items:flex-start"><label class="bksel" title="Chọn để xóa nhiều"><input type="checkbox" data-sel="' + s.id + '"></label><div style="min-width:0;flex:1"><h3>' + esc(s.name) + '</h3>' +
         '<div class="hint">' + s.book.pages.length + ' trang đề · ' + (nL ? 'Nghe ' + nL + ' câu' : '') + (nL && nR ? ' · ' : '') + (nR ? 'Đọc ' + nR + ' câu' : '') + '</div>' +
         '<div class="tags">' + aud + (noPg ? '<span class="pill bad">phần Nghe chưa có “câu đầu mỗi trang” → không tự lật trang (bấm Sửa đáp án)</span>' : '') + (noKey ? '<span class="pill warn">' + noKey + ' câu chưa có đáp án</span>' : '') + (hs.length ? '<span class="pill">đã làm ' + hs.length + ' lần</span>' : '') + (best ? '<span class="pill ok">cao nhất ' + best + ' điểm TOEIC</span>' : '') + '</div></div></div>' +
         (cur ? '<button class="btn accent wide" data-act="resume">▶ Làm tiếp bài đang dở (' + (cur.mode === 'exam' ? 'Thi thử' : 'Luyện tập') + ')</button>' : '') +
@@ -189,9 +197,14 @@
       '<li><b>Nhiều bộ một lúc:</b> chọn file .zip có nhiều Test (Test 01, Test 02…) hoặc (trên máy tính) bấm <b>chọn cả một thư mục</b> → bấm <b>⚡ Nạp tất cả</b>. Để nguyên màn hình đến khi báo xong (khoảng 1–2 phút mỗi bộ).</li>' +
       '<li>File nghe <b>từng câu</b> (vd E26-T01-01.mp3…) giúp phần mềm lật trang đúng lúc băng đọc “Go on to the next page”. File nghe liền 1 Part thì trang chỉ tự lật khi sang Part mới.</li>' +
       '<li>Bộ đề lớn nên nạp trên máy tính; điện thoại nên nạp từng bộ khi có Wi‑Fi và máy còn nhiều chỗ trống.</li></ul></details></div>' +
-      (sets.length ? '<div class="setgrid">' + sets.map(card).join('') + '</div>' : '<div class="card empty"><div class="big">📚</div><b>Chưa có bộ đề nào</b><div class="hint">Bấm <b>＋ Nạp bộ đề</b> để bắt đầu.</div></div>') +
+      (sets.length ? '<div class="card selbar row"><label class="row" style="gap:6px;flex:1;min-width:160px"><input type="checkbox" id="selAll"> <b>Chọn tất cả</b> <span class="hint" style="margin:0">(' + sets.length + ' bộ đề)</span></label><button class="btn danger sm" id="delSel" disabled>🗑 Xóa đã chọn</button><button class="btn danger sm" id="delAll">🗑 Xóa tất cả</button></div><div class="setgrid">' + sets.map(card).join('') + '</div>' : '<div class="card empty"><div class="big">📚</div><b>Chưa có bộ đề nào</b><div class="hint">Bấm <b>＋ Nạp bộ đề</b> để bắt đầu.</div></div>') +
       '<div style="margin-top:22px">' + QA.AUTHOR_HTML + '</div></main>';
     $('#addSet').onclick = () => { if (!window.QuizBook) return toast('Thiếu js/booklet.js', 'bad'); importing = true; if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); QuizBook.openImport(bookCtx); };
+    const selBoxes = $$('[data-sel]'), selUpd = () => { const n = selBoxes.filter(c => c.checked).length; if ($('#delSel')) { $('#delSel').disabled = !n; $('#delSel').textContent = '🗑 Xóa đã chọn' + (n ? ' (' + n + ')' : ''); } if ($('#selAll')) $('#selAll').checked = n && n === selBoxes.length; };
+    selBoxes.forEach(c => c.onchange = selUpd);
+    if ($('#selAll')) $('#selAll').onchange = (e) => { selBoxes.forEach(c => { c.checked = e.target.checked; }); selUpd(); };
+    if ($('#delSel')) $('#delSel').onclick = () => { const list = sets.filter(s => selBoxes.some(c => c.checked && c.dataset.sel === s.id)); if (list.length && confirm('Xóa ' + list.length + ' bộ đề đã chọn khỏi máy này? (xóa cả trang đề, file nghe và lịch sử làm bài của các bộ này)')) delSets(list); };
+    if ($('#delAll')) $('#delAll').onclick = () => { if (confirm('Xóa TẤT CẢ ' + sets.length + ' bộ đề đã nạp khỏi máy này? (xóa cả trang đề, file nghe và lịch sử làm bài)') && confirm('Chắc chắn xóa hết? Không lấy lại được.')) delSets(sets); };
     $$('.setc').forEach(c => {
       const s = sets.find(x => x.id === c.dataset.set);
       $$('[data-act]', c).forEach(b => b.onclick = () => {
@@ -204,6 +217,12 @@
         else if (a === 'del') delSet(s);
       });
     });
+  }
+  async function delSets(list) {
+    const hs = await DB.all('hist'), ids = new Set(list.map(s => s.id));
+    for (const s of list) { for (const id of blobIds(s)) await DB.del('blobs', id); await DB.del('sets', s.id); LS.del(curKey(s.id)); }
+    for (const h of hs) if (ids.has(h.setId)) await DB.del('hist', h.id);
+    toast('Đã xóa ' + list.length + ' bộ đề', 'ok'); renderLib();
   }
   async function delSet(s) {
     if (!confirm('Xóa bộ đề "' + s.name + '" khỏi máy này? (xóa cả trang đề, file nghe và lịch sử làm bài của bộ này)')) return;

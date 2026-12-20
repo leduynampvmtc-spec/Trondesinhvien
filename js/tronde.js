@@ -40,6 +40,17 @@
     del(s, k) { return this.run(s, 'readwrite', st => { st.delete(k); }); }
   };
   let BANKS = [];
+  /* v2.7: hộp thông báo nạp đề dùng chung — việc nạp chạy tiếp khi chuyển sang tab khác */
+  const JOBBOX = document.createElement('div'); JOBBOX.id = 'parseMsg';
+  let JOBQ = Promise.resolve(), JOBN = 0;
+  /** chữ ký nội dung ngân hàng: trùng chữ ký = trùng bộ đề → bỏ qua khi nạp lại */
+  function bankSig(b) {
+    if (b.sig) return b.sig;
+    const t = (h) => String(h || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+    let h = 5381; const str = b.questions.map(q => t(q.stem) + '|' + (q.options || []).map(t).join('|') + '|' + (q.correct || []).join(',')).join('\n') + '#' + (b.groups || []).map(g => t(g.stem)).join('\n');
+    for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0;
+    return (h >>> 0).toString(36) + '.' + b.questions.length;
+  }
   async function loadBanks() { try { BANKS = (await DB.all('banks')).sort((a, b) => a.addedAt - b.addedAt); } catch (e) { BANKS = []; } }
 
   /* ============================ thống kê ngân hàng ============================ */
@@ -77,15 +88,23 @@
     const rows = BANKS.map(b => {
       const s = stats(b), p = s.parts;
       const tags = (p[5] ? '<span class="pill">Part 5: ' + p[5] + '</span>' : '') + (p[6] ? '<span class="pill">Part 6: ' + p[6] + '</span>' : '') + (p[7] ? '<span class="pill">Part 7: ' + p[7] + '</span>' : '') + (s.other ? '<span class="pill">' + (p[5] || p[6] || p[7] ? 'Câu khác: ' : 'Trắc nghiệm: ') + s.other + '</span>' : '') + (s.noKey ? '<span class="pill warn">' + s.noKey + ' câu chưa có đáp án</span>' : '') + (b.questions.some(q => q.aiKey) ? '<span class="pill">🤖 đáp án do AI tạo</span>' : '');
-      return '<div class="card bk" data-b="' + b.id + '"><div class="row" style="align-items:flex-start"><div style="flex:1;min-width:0"><h3>' + esc(b.name) + '</h3><div class="hint" style="margin:2px 0 0">' + s.n + ' câu làm được' + (s.skip ? ' · bỏ qua ' + s.skip + ' câu (nghe / tự luận / chưa có đáp án)' : '') + ' · nạp ' + fmtTime(b.addedAt) + '</div><div class="tags">' + tags + '</div></div></div>' +
+      return '<div class="card bk" data-b="' + b.id + '"><div class="row" style="align-items:flex-start"><label class="bksel" title="Chọn để xóa nhiều"><input type="checkbox" data-sel="' + b.id + '"></label><div style="flex:1;min-width:0"><h3>' + esc(b.name) + '</h3><div class="hint" style="margin:2px 0 0">' + s.n + ' câu làm được' + (s.skip ? ' · bỏ qua ' + s.skip + ' câu (nghe / tự luận / chưa có đáp án)' : '') + ' · nạp ' + fmtTime(b.addedAt) + '</div><div class="tags">' + tags + '</div></div></div>' +
         '<div class="acts">' + (s.noKey ? '<button class="btn primary" data-a="aikey">🤖 Tạo đáp án bằng AI</button>' : '') + '<button class="btn primary" data-a="go">▶ Làm bài</button><button class="btn" data-a="view">Xem / sửa đáp án</button><button class="btn" data-a="ai">🤖 AI</button><button class="btn" data-a="ren">Đổi tên</button><button class="btn danger" data-a="del">Xóa</button></div></div>';
     }).join('');
     shell((cur ? '<div class="msg info row"><span style="flex:1">Em đang làm dở một bài (' + esc(cur.title) + ').</span><button class="btn primary" id="resume">▶ Làm tiếp</button></div>' : '') +
       '<div class="card"><h2 style="margin:0 0 4px">Nạp đề trắc nghiệm</h2><p class="hint" style="margin:0 0 10px">Chọn file <b>Word .docx</b>, <b>PDF có chữ</b> (xuất từ Word) hoặc file nén <b>.zip / .rar</b> chứa nhiều đề — mỗi file Word / PDF là 1 ngân hàng. Đáp án đúng: nhãn <u>A)</u> được gạch chân, có dấu *, hoặc dòng “Đáp án: B”. Nhận cả đề dạng <b>“101. … (A) (B) (C) (D)”</b> (kể cả PDF chia 2 cột); <b>đề chưa có đáp án</b> → 🤖 Gemini tự tạo đáp án khi nạp (cần mã Gemini miễn phí). Muốn luyện riêng Part 5 / 6 / 7: trong đề ghi dòng tiêu đề <b>Part 5</b>, <b>Part 6</b>, <b>Part 7</b> trước mỗi phần. Đề lưu ngay trên máy này.</p>' +
       '<label class="drop" id="drop"><input type="file" id="fileIn" multiple accept=".docx,.pdf,.zip,.rar,application/zip,application/x-rar-compressed,application/vnd.rar" class="hide"><b>＋ Chọn file đề</b><span class="hint" style="display:block;margin:4px 0 0">hoặc kéo thả file vào đây</span></label>' +
       '<div class="row" style="margin-top:8px"><a class="btn sm" href="mau/Mau_de_Tieng_Anh_Tron_de_thi.docx" download>Tải file Word mẫu đề Tiếng Anh</a><a class="btn sm" href="mau/Mau_soan_de_Tron_de_thi.docx" download>Tải file Word mẫu trắc nghiệm</a></div><div id="parseMsg"></div></div>' +
-      (BANKS.length ? '<div class="bkgrid">' + rows + '</div>' : '<div class="card empty"><div class="big">📚</div><b>Chưa có đề nào</b><div class="hint">Bấm <b>＋ Chọn file đề</b> để bắt đầu.</div></div>'));
+      (BANKS.length ? '<div class="card selbar row"><label class="row" style="gap:6px;flex:1;min-width:160px"><input type="checkbox" id="selAll"> <b>Chọn tất cả</b> <span class="hint" style="margin:0" id="selN">(' + BANKS.length + ' ngân hàng)</span></label><button class="btn danger sm" id="delSel" disabled>🗑 Xóa đã chọn</button><button class="btn danger sm" id="delAll">🗑 Xóa tất cả</button></div><div class="bkgrid">' + rows + '</div>' : '<div class="card empty"><div class="big">📚</div><b>Chưa có đề nào</b><div class="hint">Bấm <b>＋ Chọn file đề</b> để bắt đầu.</div></div>'));
     if ($('#resume')) $('#resume').onclick = () => resume();
+    $('#parseMsg').replaceWith(JOBBOX);
+    // v2.7: chọn nhiều ngân hàng để xóa / xóa tất cả
+    const selBoxes = $$('[data-sel]'), selUpd = () => { const n = selBoxes.filter(c => c.checked).length; if ($('#delSel')) { $('#delSel').disabled = !n; $('#delSel').textContent = '🗑 Xóa đã chọn' + (n ? ' (' + n + ')' : ''); } if ($('#selAll')) $('#selAll').checked = n && n === selBoxes.length; };
+    selBoxes.forEach(c => c.onchange = selUpd);
+    if ($('#selAll')) $('#selAll').onchange = (e) => { selBoxes.forEach(c => { c.checked = e.target.checked; }); selUpd(); };
+    const delMany = async (ids) => { for (const id of ids) await DB.del('banks', id); toast('Đã xóa ' + ids.length + ' ngân hàng'); render(); };
+    if ($('#delSel')) $('#delSel').onclick = () => { const ids = selBoxes.filter(c => c.checked).map(c => c.dataset.sel); if (ids.length && confirm('Xóa ' + ids.length + ' ngân hàng đã chọn khỏi máy này?')) delMany(ids); };
+    if ($('#delAll')) $('#delAll').onclick = () => { if (confirm('Xóa TẤT CẢ ' + BANKS.length + ' ngân hàng đề đã nạp khỏi máy này?\n(Kết quả làm bài cũ vẫn giữ.)') && confirm('Chắc chắn xóa hết? Không lấy lại được.')) delMany(BANKS.map(b => b.id)); };
     $('#fileIn').onchange = (e) => { handleFiles(Array.from(e.target.files)); e.target.value = ''; };
     const drop = $('#drop');
     drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
@@ -109,8 +128,18 @@
       });
     });
   }
-  async function handleFiles(files, keep) {
-    const msg = $('#parseMsg'); if (!msg) return; if (!keep) msg.innerHTML = '';
+  function handleFiles(files) {
+    if (!files || !files.length) return;
+    if (!JOBN) JOBBOX.innerHTML = '';
+    JOBN++; if (window.QuizBG) QuizBG.start('Đang nạp ' + files.length + ' file đề…');
+    JOBQ = JOBQ.then(() => handleFiles1(files)).catch(e => { JOBBOX.insertAdjacentHTML('beforeend', '<div class="msg bad">' + esc(e && e.message || e) + '</div>'); })
+      .then(() => { JOBN--; if (window.QuizBG) QuizBG.done(); });
+    return JOBQ;
+  }
+  async function handleFiles1(files) {
+    const msg = JOBBOX;
+    const sigs = new Set(BANKS.map(bankSig)); let dupN = 0, newN = 0;
+    if (window.QuizBG) QuizBG.set('Đang nạp đề: ' + files.map(f => f.name).join(', ').slice(0, 60));
     const add = (cls, h) => { msg.insertAdjacentHTML('beforeend', '<div class="msg ' + cls + '">' + h + '</div>'); };
     const arch = files.filter(f => /\.(zip|rar)$/i.test(f.name)), rest = files.filter(f => !/\.(zip|rar)$/i.test(f.name)), book = [];
     // file nghe / ảnh / .txt đáp án đi kèm → bộ đề TOEIC nguyên bộ (như v3.3): chuyển sang Luyện đề TOEIC
@@ -134,6 +163,7 @@
     for (const f of rest) {
       const isPdf = /\.pdf$/i.test(f.name);
       if (!isPdf && !/\.docx$/i.test(f.name)) { add('bad', esc(f.name) + ': chỉ nhận Word .docx, PDF, .zip, .rar.'); continue; }
+      if (window.QuizBG) QuizBG.set('Đang nạp: ' + f.name);
       try {
         let buf, extra = '';
         if (isPdf) {
@@ -146,7 +176,9 @@
               const w = msg.querySelector('[data-wait]');
               try {
                 const b = await aiOcrPdf(f, (t) => { const pg = w && w.querySelector('[data-prog]'); if (pg) pg.textContent = t; });
-                inferParts(b); await DB.put('banks', b);
+                inferParts(b); b.sig = bankSig(b);
+                if (sigs.has(b.sig)) { dupN++; add('warn', esc(f.name) + ': bộ đề này <b>đã có</b> trong ngân hàng — bỏ qua, không nạp lại.'); continue; }
+                sigs.add(b.sig); newN++; await DB.put('banks', b);
                 const s2 = stats(b);
                 add(s2.n ? 'ok' : 'warn', esc(f.name) + ': 🤖 Gemini đọc được <b>' + s2.n + ' câu</b>' + (s2.parts[5] + s2.parts[6] + s2.parts[7] ? ' (Part 5: ' + s2.parts[5] + ', Part 6: ' + s2.parts[6] + ', Part 7: ' + s2.parts[7] + ')' : '') + ' từ ảnh scan, kèm đáp án và giải thích — nên bấm “Xem / sửa đáp án” xem lại (AI có thể đọc nhầm).');
               } catch (e) { add('bad', esc(f.name) + ': Gemini chưa đọc được đề scan — ' + esc(e.message === 'NOKEY' ? 'chưa có mã Gemini' : e.message)); }
@@ -162,7 +194,9 @@
         const r = await QuizDocx.parseDocx(buf, f.name.replace(/\.pdf$/i, '.docx'), { english: true });
         if (!r.questions.length) { add('bad', esc(f.name) + ': không nhận ra câu hỏi nào (cần dạng “Câu 1:” / “1.” với phương án A) B) C) D)).'); continue; }
         const b = { id: 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: r.name, file: f.name, addedAt: Date.now(), questions: r.questions, groups: r.groups || [] };
-        inferParts(b);
+        inferParts(b); b.sig = bankSig(b);
+        if (sigs.has(b.sig)) { dupN++; add('warn', esc(f.name) + ': bộ đề này <b>đã có</b> trong ngân hàng — bỏ qua, không nạp lại.'); continue; }
+        sigs.add(b.sig); newN++;
         await DB.put('banks', b);
         let s = stats(b);
         if (s.noKey) {
@@ -179,8 +213,9 @@
       } catch (e) { add('bad', esc(f.name) + ': ' + esc(e.message || e)); }
     }
     await loadBanks();
-    const list = $('.bkgrid'), was = msg.innerHTML;
-    renderBanks(); $('#parseMsg').innerHTML = was; void list;
+    if (dupN) add('info', 'Bỏ qua <b>' + dupN + '</b> bộ đề trùng (đã có sẵn trong ngân hàng).');
+    if (TAB === 'banks' && !P && !document.body.classList.contains('exam')) renderBanks();
+    else toast('✓ Đã nạp xong ' + newN + ' ngân hàng đề' + (dupN ? ' (bỏ qua ' + dupN + ' bộ trùng)' : '') + ' — xem ở mục 1. Ngân hàng đề');
     if (book.length) await toBook(book);
   }
   /** Đề TOEIC đánh số 101–200 mà không có dòng "Part": suy ra Part theo số câu chuẩn (101–130 = Part 5, 131–146 = Part 6, 147–200 = Part 7) */
@@ -193,7 +228,7 @@
   }
   /** Chuyển file bộ đề TOEIC nguyên bộ sang trang Luyện đề TOEIC (lưu tạm trong máy rồi mở trang) */
   async function toBook(files) {
-    const box = $('#parseMsg');
+    const box = JOBBOX;
     const go = async () => {
       try {
         const db = await new Promise((res, rej) => { const r = indexedDB.open('td-handoff', 1); r.onupgradeneeded = () => r.result.createObjectStore('x'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
@@ -203,7 +238,7 @@
     };
     if (box) {
       box.insertAdjacentHTML('beforeend', '<div class="msg info row"><span style="flex:1">' + files.map(f => esc(f.name)).join(', ') + ': bộ đề TOEIC nguyên bộ (đề có phần Nghe / PDF scan) — làm ở <b>Luyện đề TOEIC</b>.</span><button class="btn primary" id="toBook">Mở trong Luyện đề TOEIC →</button></div>');
-      $('#toBook').onclick = go;
+      const bs = box.querySelectorAll('#toBook'); bs[bs.length - 1].onclick = go;
     } else go();
   }
   /** v2.4: đọc đề PDF scan bằng Gemini (ảnh từng trang) → ngân hàng câu hỏi có đáp án */
