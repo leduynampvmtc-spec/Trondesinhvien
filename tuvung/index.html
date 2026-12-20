@@ -90,6 +90,8 @@ input[type=text]{width:100%;font:500 1rem var(--sans);color:var(--ink);backgroun
 .sttbl{width:100%;border-collapse:collapse;font-size:.9rem}.sttbl th,.sttbl td{padding:7px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}.sttbl .num{text-align:right;white-space:nowrap}.sttbl .bar{height:6px;background:var(--line);border-radius:6px;overflow:hidden;min-width:60px}.sttbl .bar i{display:block;height:100%;background:var(--ok,#138a52)}
 .stw{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 4px}.stw span{border:1px solid var(--line);border-radius:999px;padding:3px 10px;font-size:.84rem;background:var(--bg)}.stw span i{font-style:normal;color:var(--muted)}
 .fcai{margin-top:6px}.fcai .muted{align-self:center}
+.qai{border:0;background:none;color:var(--ink);opacity:.75;font:500 .82rem var(--sans);cursor:pointer;padding:6px 0 0}.qai:hover{opacity:1;text-decoration:underline}
+.aiq{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:0 0 10px;background:var(--bg)}.aiqhd{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.aiqnav{display:flex;align-items:center;gap:6px;font-weight:600;font-size:.9rem}.aiqtx{margin:6px 0 4px;font-weight:500}.aiqop{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:.88rem;color:var(--ink);opacity:.85}.aiq label{display:block;margin-top:6px}
 .card .tap{font-size:.8rem;color:var(--muted);background:var(--paper);padding:0 6px}
 .card .rel{margin:6px 0 0;display:flex;flex-direction:column;gap:6px;text-align:left;border-top:1px dashed var(--line);padding-top:10px;width:100%}
 .card .rel div{display:grid;grid-template-columns:6.6rem 1fr;gap:8px;align-items:baseline}
@@ -553,6 +555,13 @@ const aiCache={get(q){try{const c=JSON.parse(lsGet('aiCache')||'{}');return c[q.
   set(q,a){try{const c=JSON.parse(lsGet('aiCache')||'{}');c[q.trim().toLowerCase()]={a,t:Date.now()};const ks=Object.keys(c).sort((x,y)=>c[y].t-c[x].t);ks.slice(150).forEach(k=>delete c[k]);lsSet('aiCache',JSON.stringify(c))}catch(e){}}};
 function aiHist(add){let h=[];try{h=JSON.parse(lsGet('aiHist')||'[]')}catch(e){}if(add){h=[add,...h.filter(x=>x.toLowerCase()!==add.toLowerCase())].slice(0,8);lsSet('aiHist',JSON.stringify(h))}return h}
 const aiChat=[];   // các lượt hỏi đáp gần nhất (chế độ trò chuyện)
+function cqGet(){const c=store.get('curQ',null);if(!c||!c.key)return null;const s=store.get('ss:'+c.key,null);if(!s||!s.qs||!s.qs[c.qi])return null;return {c,s}}
+function qCtx({c,s}){const q=s.qs[c.qi],ch=s.ans?s.ans[c.qi]:undefined,ai=q.opts.indexOf(q.a),n=q.num??(c.qi+1);
+  let t=`(Bối cảnh: em đang làm bài trắc nghiệm TOEIC trong sổ từ vựng — phần ${PART[c.mode]||''}, bài ${c.L+1}.`;
+  if(c.mode==='read'&&LMETA[c.L]&&LMETA[c.L].r){const r=LMETA[c.L].r;t+=`\nĐoạn văn "${r.t}":\n${r.p.replace(/\[\[(.+?)\]\]/g,'$1')}`}
+  t+=`\nCâu ${n}: ${plainQ(q.q)}\n${q.opts.map((o,i)=>'ABCD'[i]+'. '+o).join('\n')}`;
+  t+=ch!=null?`\nEm đã chọn ${'ABCD'[ch]} (${ch===ai?'đúng':'sai'}). Đáp án đúng: ${'ABCD'[ai]}.`:`\nEm chưa trả lời câu này. Đáp án đúng là ${'ABCD'[ai]} — chỉ nói ra khi em hỏi đáp án hoặc giải thích; nếu em xin gợi ý thì chỉ hướng dẫn cách suy luận, không lộ đáp án.`;
+  return t+'\nHãy trả lời đúng câu này, ngắn gọn, bằng tiếng Việt.)'}
 function aiPrompt(q){
   const x=norm(q);const o=DATA.find(o=>!o.g&&(norm(o.w)===x||norm(o.a)===x));
   return o?q+`\n\n(Gợi ý: trong sổ từ vựng của lớp, "${o.w}" nghĩa là: ${o.m}. Trình bày phù hợp với nghĩa này trước.)`:q;
@@ -576,6 +585,7 @@ async function renderAIKeyBox(){
 function renderAI(){
   const last=lsGet('aiq')||'';
   $('#main').innerHTML=`<div class="status"><span class="hint">Hỏi AI về từ vựng, cấu trúc, câu Part 5, hay dịch và giải thích một câu. Cần có mạng.</span></div>
+  <div class="aiq" id="aiqz" hidden></div>
   <div class="aibox"><form class="aiform" id="aif"><textarea id="aiq" rows="2" placeholder="Gõ từ, cụm từ, câu hoặc câu hỏi… (vd: negotiate, phân biệt rise và raise)" enterkeyhint="send">${esc(last)}</textarea><button class="btn mic" type="button" id="aimic" title="Bấm rồi nói câu hỏi" aria-label="Nói câu hỏi">🎤</button><button class="btn primary" type="submit">Hỏi</button></form>
   <div class="aivoice"><span class="muted">Nói bằng:</span><select id="ailang" aria-label="Ngôn ngữ khi nói"><option value="vi-VN">Tiếng Việt</option><option value="en-US">English</option></select><label><input type="checkbox" id="aitalk"> 🗣 Trò chuyện bằng giọng nói <span class="muted">(AI đọc câu trả lời rồi tự nghe em hỏi tiếp, nhớ các câu trước)</span></label></div>
   <div class="aichips">${AI_CHIPS.map(([t,v])=>`<button class="aichip" type="button" data-v="${esc(v)}">${esc(t)}</button>`).join('')}</div>
@@ -590,15 +600,16 @@ function renderAI(){
     const q=inp.value.trim();if(!q){inp.focus();return}lsSet('aiq',q);aiHist(q);hist();inp.blur();
     const out=$('#aiout');const en=/^[a-z][a-z' -]{0,40}$/i.test(q);
     const head=`<div class="aimeta" style="margin-top:0">${en?spkBtn(q):''}<b style="color:var(--ink)">${esc(q.length>60?q.slice(0,58)+'…':q)}</b></div>`;
-    const cached=!fresh&&aiCache.get(q);
+    const QX=$('#aiwq')&&$('#aiwq').checked?cqGet():null;const CK=q+(QX?' @'+QX.c.key+'#'+QX.c.qi:'');
+    const cached=!fresh&&aiCache.get(CK);
     if(cached){out.innerHTML=`<div class="aians">${head}${aiMd(cached.a)}<div class="aimeta">Đã lưu trên máy · <button class="btn sm" id="aire">Hỏi lại AI</button><button class="btn sm" id="aicp">Sao chép</button></div></div>`;bindOut(cached.a);return}
     out.innerHTML=`<div class="aians">${head}<div id="aitx"><span class="muted aicur">AI đang trả lời</span></div></div>`;
     const t0=Date.now();
     const talk=$('#aitalk')&&$('#aitalk').checked;
     const ctx=talk?aiChat.slice(-3).map(x=>'Em hỏi: '+x.q+'\nThầy/cô AI trả lời: '+x.a.slice(0,700)).join('\n\n'):'';
-    const prompt=(ctx?'(Đây là cuộc trò chuyện luyện tiếng Anh. Các lượt trước:\n'+ctx+'\n— Hãy trả lời ngắn gọn, tự nhiên như đang nói chuyện, tối đa 8 câu, rồi gợi ý một câu hỏi tiếp theo cho em.)\n\nCâu mới: ':talk?'(Trả lời ngắn gọn, tự nhiên như đang nói chuyện, tối đa 8 câu.)\n\n':'')+aiPrompt(q);
+    const prompt=(ctx?'(Đây là cuộc trò chuyện luyện tiếng Anh. Các lượt trước:\n'+ctx+'\n— Hãy trả lời ngắn gọn, tự nhiên như đang nói chuyện, tối đa 8 câu, rồi gợi ý một câu hỏi tiếp theo cho em.)\n\nCâu mới: ':talk?'(Trả lời ngắn gọn, tự nhiên như đang nói chuyện, tối đa 8 câu.)\n\n':'')+(QX?qCtx(QX)+'\n\nCâu hỏi của em: ':'')+aiPrompt(q);
     try{const r=await aiAsk(prompt,txt=>{const el=$('#aitx');if(el)el.innerHTML=aiMd(txt).replace(/<\/(p|li)>([^<]*)$/,'<span class="aicur"></span></$1>$2')});
-      if(!talk)aiCache.set(q,r.text);aiChat.push({q,a:r.text});if(aiChat.length>10)aiChat.shift();if(!$('#aitx'))return;
+      if(!talk)aiCache.set(CK,r.text);aiChat.push({q,a:r.text});if(aiChat.length>10)aiChat.shift();if(!$('#aitx'))return;
       $('#aitx').outerHTML=aiMd(r.text)+`<div class="aimeta">AI (${esc(r.model)}) · ${((Date.now()-t0)/1000).toFixed(1)} giây${r.own?'':' · mã chung'} · <button class="btn sm" id="aire">Hỏi lại</button><button class="btn sm" id="aicp">Sao chép</button></div>`;bindOut(r.text);
       if(talk){speakLong(r.text,()=>{if($('#aitalk')&&$('#aitalk').checked&&MODE==='ai')mic(true)})}
     }catch(e){if(e.name==='AbortError')return;const el=$('#aitx');if(!el)return;
@@ -622,6 +633,21 @@ function renderAI(){
   mb.onclick=()=>mic(false);
   $('#aif').onsubmit=e=>{e.preventDefault();go(false)};
   hist();renderAIKeyBox();
+  // v2.8: câu trắc nghiệm đang làm dở → gợi ý hỏi AI ngay câu đó
+  const paintQ=()=>{const x=cqGet(),box=$('#aiqz');if(!x){box.hidden=true;inp.placeholder=inp.dataset.ph||inp.placeholder;return}
+    const {c,s}=x,q=s.qs[c.qi],ch=s.ans?s.ans[c.qi]:undefined,n=q.num??(c.qi+1);box.hidden=false;
+    const chips=[['💡 Gợi ý (chưa lộ đáp án)',`Gợi ý cách làm câu ${n} (đừng nói đáp án)`],['✅ Đáp án & giải thích',`Đáp án câu ${n} là gì? Giải thích vì sao đúng và vì sao các phương án khác sai`],['🇻🇳 Dịch câu & đáp án',`Dịch câu ${n} và các phương án sang tiếng Việt`],['📚 Từ vựng, ngữ pháp',`Từ vựng và ngữ pháp cần nhớ trong câu ${n}`]];
+    if(c.mode==='read')chips.push(['📄 Dịch & tóm tắt đoạn văn','Dịch và tóm tắt ý chính đoạn văn, kèm các từ khóa quan trọng']);
+    box.innerHTML=`<div class="aiqhd"><span class="muted small">📝 Câu đang làm · ${esc(PART[c.mode]||'')} · Bài ${c.L+1}${ch!=null?' · đã chọn '+'ABCD'[ch]:''}</span><span class="aiqnav"><button class="btn sm" type="button" id="aiqp" aria-label="Câu trước">‹</button>Câu ${esc(String(n))}<button class="btn sm" type="button" id="aiqn" aria-label="Câu sau">›</button></span></div>
+    <div class="aiqtx">${esc(plainQ(q.q))}</div><div class="aiqop">${q.opts.map((o,i)=>`<span>${'ABCD'[i]}. ${esc(o)}</span>`).join('')}</div>
+    <div class="aichips" style="margin-top:8px">${chips.map(([t,v])=>`<button class="aichip" type="button" data-cq="${esc(v)}">${esc(t)}</button>`).join('')}</div>
+    <label class="small muted"><input type="checkbox" id="aiwq"> Kèm câu này khi em hỏi AI</label>`;
+    const wq=$('#aiwq');wq.checked=store.get('aiWithQ',true);wq.onchange=()=>{store.set('aiWithQ',wq.checked);inp.placeholder=wq.checked?`Hỏi về câu ${n} đang làm… (vd: vì sao chọn B?)`:inp.dataset.ph};
+    if(!inp.dataset.ph)inp.dataset.ph=inp.placeholder;wq.onchange();
+    const mv=d=>{const k=c.qi+d;if(k<0||k>=s.qs.length)return;store.set('curQ',{...c,qi:k});paintQ()};
+    $('#aiqp').disabled=c.qi<=0;$('#aiqn').disabled=c.qi>=s.qs.length-1;$('#aiqp').onclick=()=>mv(-1);$('#aiqn').onclick=()=>mv(1);
+    box.querySelectorAll('[data-cq]').forEach(b=>b.onclick=()=>{wq.checked=true;store.set('aiWithQ',true);inp.value=b.dataset.cq;go(false)})};
+  paintQ();
   // gợi ý hỏi từ thẻ Flashcard đang học
   const cw=BYN[store.get('fcCur',0)];
   if(cw){const w=cw.w,ex=cw.s?cw.s.replace('___',cw.a):'',syn=(cw.sy||'').split(',')[0].trim();
@@ -861,23 +887,39 @@ function optMean(x){const t=String(x).toLowerCase().trim();if(!t||/[ăâđêôơ
   if(o)return firstMean(o.m)+(o.p?' ('+o.p+')':'');
   for(const suf of ['s','es','ed','d','ing','ly']){if(t.endsWith(suf)){const b=t.slice(0,-suf.length);const o2=DATA.find(d=>!d.g&&d.w.toLowerCase()===b)||DICT.find(d=>d.w.toLowerCase()===b);if(o2)return firstMean(o2.m)+' ('+(suf==='ly'?'adv':o2.p||'')+')'}}
   return ''}
-function renderMCQ(listQ,{hint,numStart,onDone,itemsRef,fn,opt,withNew,showWord}){
-  let done=0,right=0;
+const PART={fill:'Điền từ',read:'Đọc hiểu',gram:'Ngữ pháp (Part 5)'};
+function plainQ(h){const d=document.createElement('div');d.innerHTML=h;d.querySelectorAll('.blank').forEach(b=>b.textContent='_____');return d.textContent.replace(/\s+/g,' ').trim()}
+// v2.8: lưu bài đang làm dở (Điền từ, Đọc hiểu, Ngữ pháp) để chuyển tab rồi quay lại vẫn còn
+function resume(qs,opt){const k='ss:'+stKey();
+  if(opt&&Object.keys(opt).length){try{localStorage.removeItem(k)}catch(e){}return {qs,opt,ans:{}}}
+  const s=store.get(k,null);
+  if(s&&Array.isArray(s.qs)&&s.qs.length)return {qs:s.qs.map(q=>({...q,o:q.o!=null?BYN[q.o]:undefined})),opt:s.opt||{},ans:s.ans||{}};
+  return {qs,opt,ans:{}}}
+function renderMCQ(listQ,{hint,numStart,onDone,itemsRef,fn,opt,withNew,showWord,ans}){
+  let done=0,right=0;ans=ans||{};const SK='ss:'+stKey(),M0=MODE,L0=L;const restored=Object.keys(ans).length>0;
+  const saveSS=()=>store.set(SK,{opt:opt||{},qs:listQ.map(q=>({...q,o:q.o?q.o.n:null})),ans,t:Date.now()});
+  const setCur=qi=>store.set('curQ',{key:SK.slice(3),mode:M0,L:L0,qi});
   listQ.forEach(q=>{if(!q.vi&&q.blank)q.vi=q.ev||(q.o&&q.o.v)||'';if(!q.ovi)q.ovi=q.opts.map(optMean)});
   $('#main').innerHTML=`<div class="status"><span class="hint">${hint}</span><span class="score" id="sc">0/${listQ.length}</span></div><div class="pbar" style="margin:0 0 8px"><button class="btn" id="qvi">🇻🇳 Dịch câu hỏi &amp; đáp án</button></div>${modeNote(opt,listQ.length)}
   <div class="list">${listQ.map((q,qi)=>`<div class="item" data-q="${qi}"><div class="num">${q.num??(numStart+qi)}</div><div class="body">
     ${q.tag?`<span class="qtag">${q.tag}</span>`:''}<div class="${q.blank?'sent':'prompt vn qtext'}">${q.q}</div>${q.vi?`<div class="tvi">${esc(q.vi)}</div>`:''}
     <div class="opts">${q.opts.map((x,i)=>`<button class="opt" data-i="${i}">${'ABCD'[i]}. ${esc(x)}${q.ovi&&q.ovi[i]?`<span class="tvi">${esc(q.ovi[i])}</span>`:''}</button>`).join('')}</div>
-    <div class="expl" hidden></div></div></div>`).join('')}</div>
+    <div class="expl" hidden></div><button class="qai" type="button" data-qai="${qi}">🤖 Hỏi AI câu này</button></div></div>`).join('')}</div>
   ${actions('',withNew)}`;
-  listQ.forEach((q,qi)=>{const it=$(`.item[data-q="${qi}"]`);it.querySelectorAll('.opt').forEach(b=>b.onclick=()=>{
+  const pick=(q,qi,it,b,silent)=>{
     const ok=q.opts[+b.dataset.i]===q.a;done++;if(ok)right++;
     it.querySelectorAll('.opt').forEach(x=>{x.disabled=true;if(q.opts[+x.dataset.i]===q.a)x.classList.add('right')});
     if(!ok)b.classList.add('wrong');it.classList.add(ok?'ok':'bad');
     if(q.blank){const bl=it.querySelector('.blank');const ans=q.ans||q.a;bl.textContent=/^\s*<span class="blank">/.test(q.q)?ans.charAt(0).toUpperCase()+ans.slice(1):ans}
     const ex=it.querySelector('.expl');ex.hidden=false;const ev=q.ev||(q.blank&&q.o&&q.o.v)||'';ex.innerHTML=esc(q.e)+(ev?`<span class="exvi2">${esc(ev)}</span>`:'')+(q.o?pron(q.o,true):'');
-    if(ok)delWrong(q.id);else addWrong(q.id);
-    $('#sc').textContent=`${right}/${listQ.length}`+(done===listQ.length?' · xong':'');})});
+    if(!silent){if(ok)delWrong(q.id);else addWrong(q.id);ans[qi]=+b.dataset.i;saveSS();setCur(qi)}
+    $('#sc').textContent=`${right}/${listQ.length}`+(done===listQ.length?' · xong':'');};
+  listQ.forEach((q,qi)=>{const it=$(`.item[data-q="${qi}"]`);it.querySelectorAll('.opt').forEach(b=>b.onclick=()=>pick(q,qi,it,b))});
+  Object.keys(ans).forEach(k=>{const qi=+k,it=$(`.item[data-q="${qi}"]`),b=it&&it.querySelector(`.opt[data-i="${ans[k]}"]`);if(b&&listQ[qi])pick(listQ[qi],qi,it,b,true)});
+  saveSS();const first=listQ.findIndex((q,i)=>!(i in ans));setCur(first<0?listQ.length-1:first);
+  $('#main .list').addEventListener('pointerdown',e=>{const it=e.target.closest('.item');if(it)setCur(+it.dataset.q)});
+  document.querySelectorAll('#main .qai').forEach(b=>b.onclick=()=>{setCur(+b.dataset.qai);MODE='ai';save();render();window.scrollTo(0,0)});
+  if(restored){toast(`Tiếp tục bài đang làm dở (${done}/${listQ.length} câu).`);if(first>0)setTimeout(()=>{const it=$(`.item[data-q="${first}"]`);if(it)it.scrollIntoView({block:'center'})},60)}
   const qp=()=>{const on=store.get('rdQvi',false);$('#main').classList.toggle('vi-q',on);$('#qvi').classList.toggle('on',on);$('#qvi').textContent=on?'Ẩn dịch câu hỏi & đáp án':'🇻🇳 Dịch câu hỏi & đáp án'};
   $('#qvi').onclick=()=>{store.set('rdQvi',!store.get('rdQvi',false));qp()};qp();
   bindActions(fn,itemsRef);
@@ -900,7 +942,8 @@ function renderFill(items,opt={}){
     return t;
   }).filter(Boolean);
   if(!seeded)qs=shuffle(qs,r);
-  renderMCQ(qs,{hint:opt.fresh?'Mỗi từ một kiểu câu hỏi khác nhau: nghĩa, đồng nghĩa, trái nghĩa, từ loại, dạng từ, điền câu.':'Chọn từ thích hợp điền vào chỗ trống.',numStart:1,itemsRef:items,fn:renderFill,opt,withNew:true});
+  const RS=resume(qs,opt);qs=RS.qs;opt=RS.opt;
+  renderMCQ(qs,{ans:RS.ans,hint:opt.fresh?'Mỗi từ một kiểu câu hỏi khác nhau: nghĩa, đồng nghĩa, trái nghĩa, từ loại, dạng từ, điền câu.':'Chọn từ thích hợp điền vào chỗ trống.',numStart:1,itemsRef:items,fn:renderFill,opt,withNew:true});
 }
 
 /* ---------- Đọc hiểu ---------- */
@@ -923,7 +966,8 @@ function renderRead(items,opt={}){
     if(opt.shuffle)qs=shuffle(qs,r);
   }
   if(opt.only&&opt.fresh===undefined){const extra=opt.only.filter(id=>id.startsWith('rv')).map(id=>{const o=BYN[+id.slice(2)];const q=o&&makeQ(o,'w2m',items,r);if(q){q.id=id;q.o=o}return q}).filter(Boolean);qs=qs.concat(extra)}
-  renderMCQ(qs,{hint:opt.fresh?'Câu hỏi từ vựng mới về các từ trong đoạn văn.':'Đọc đoạn văn rồi trả lời câu hỏi. Chạm vào từ được tô để xem nghĩa.',numStart:1,itemsRef:items,fn:renderRead,opt,withNew:true});
+  const RS=resume(qs,opt);qs=RS.qs;opt=RS.opt;
+  renderMCQ(qs,{ans:RS.ans,hint:opt.fresh?'Câu hỏi từ vựng mới về các từ trong đoạn văn.':'Đọc đoạn văn rồi trả lời câu hỏi. Chạm vào từ được tô để xem nghĩa.',numStart:1,itemsRef:items,fn:renderRead,opt,withNew:true});
   const vm=store.get('rdVi','off'),hl=store.get('rdHl',true);
   const wsP=[...new Set([...rd.p.matchAll(/\[\[(.+?)\]\]/g)].map(m=>m[1]))].map(w=>findWord(w,items)).filter(Boolean);
   const nNew=new Set(wsP.filter(o=>!known.has(o.n)).map(o=>o.n)).size,nKn=new Set(wsP.filter(o=>known.has(o.n)).map(o=>o.n)).size;
@@ -964,7 +1008,8 @@ function renderGram(items,opt={}){
     if(opt.shuffle)qs=shuffle(qs,r);
   }
   qs.forEach((q,i)=>q.num=101+i);
-  renderMCQ(qs,{hint:opt.fresh?'Bộ câu mới: câu chọn dạng từ của bài này và câu Part 5 lấy ngẫu nhiên từ các bài khác.':'Chọn đáp án đúng điền vào chỗ trống (kiểu TOEIC Part 5).',numStart:101,itemsRef:items,fn:renderGram,opt,withNew:true});
+  const RS=resume(qs,opt);qs=RS.qs;opt=RS.opt;
+  renderMCQ(qs,{ans:RS.ans,hint:opt.fresh?'Bộ câu mới: câu chọn dạng từ của bài này và câu Part 5 lấy ngẫu nhiên từ các bài khác.':'Chọn đáp án đúng điền vào chỗ trống (kiểu TOEIC Part 5).',numStart:101,itemsRef:items,fn:renderGram,opt,withNew:true});
 }
 /* ---------- Đồng bộ tiến độ giữa các máy ---------- */
 const rawGet=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
