@@ -103,6 +103,11 @@ input[type=text]{width:100%;font:500 1rem var(--sans);color:var(--ink);backgroun
 .card .back{width:100%;max-width:520px}
 .fc-nav{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
 .fc-sub{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.fcseg{display:flex;margin:0 auto 10px;max-width:520px;border:1.5px solid var(--line);border-radius:12px;overflow:hidden;background:var(--paper)}
+.fcseg button{flex:1;border:0;background:none;padding:9px 4px;font:600 .88rem var(--sans);color:var(--ink);cursor:pointer;line-height:1.2}
+.fcseg button+button{border-left:1.5px solid var(--line)}.fcseg button small{display:block;font-weight:500;font-size:.75rem;opacity:.75}
+.fcseg button.on{background:var(--accent,#2346c0);color:#fff}.fcseg button.on[data-f="new"]{background:#e8662a}.fcseg button.on[data-f="known"]{background:var(--ok,#12a05c)}
+.fcempty{text-align:center;padding:30px 14px;border:1.5px dashed var(--line);border-radius:16px;margin:10px 0}
 .fc-sub .btn.on{background:var(--ok-soft);border-color:var(--ok);color:var(--ok)}
 .progress{height:6px;background:var(--line);border-radius:6px;overflow:hidden}
 .progress i{display:block;height:100%;background:var(--accent);width:0;transition:width .2s}
@@ -465,7 +470,7 @@ function renderDict(dir){
     const bookH=r.length?`<div class="section-h">Trong sổ từ vựng (${r.length})</div>${r.map(localCard).join('')}`:'';const dictH=dd.length?`<div class="section-h">Từ điển offline (${dd.length})</div>${dd.map(dictCard).join('')}`:'';
     const qx=norm(q);const bookExact=r.some(o=>norm(o.w)===qx||norm(o.a)===qx||(dir==='vi'&&o.m.toLowerCase().split(/[,;()]/).map(s=>s.trim()).includes(q.trim().toLowerCase())));const dictExact=dd.length&&(dir==='en'?norm(dd[0].w)===qx:dd[0].m.toLowerCase().split(/[,;()]/).map(s=>s.trim()).includes(q.trim().toLowerCase()));
     $('#dloc').innerHTML=q.trim()?(((!bookExact&&dictExact)?dictH+bookH:bookH+dictH)||`<div class="empty">Không có “${esc(q)}” trong sổ và từ điển offline. Bấm Tra để tìm trên Google Dịch (cần mạng).</div>`):'';
-    document.querySelectorAll('.golesson').forEach(b=>b.onclick=()=>{L=+b.dataset.l;MODE='fc';fcLesson=-1;save();render();const i=lessons[L].findIndex(x=>x.n===+b.dataset.n);if(i>=0){fcI=i;renderFC(lessons[L])}window.scrollTo(0,0)});};
+    document.querySelectorAll('.golesson').forEach(b=>b.onclick=()=>{L=+b.dataset.l;MODE='fc';fcLesson=-1;save();render();const i=lessons[L].findIndex(x=>x.n===+b.dataset.n);if(i>=0)fcGo(lessons[L],lessons[L][i].n,'all');window.scrollTo(0,0)});};
   const online=async()=>{const q=inp.value.trim();if(!q){$('#dgoo').innerHTML='';return}
     $('#dgoo').innerHTML=`<div class="loading">Đang tra Google Dịch…</div>`;
     try{const g=gParse(await gtx(q,sl,tl,true));$('#dgoo').innerHTML=`<div class="section-h">Google Dịch</div>`+googleCard(g,q,sl,tl)}
@@ -848,25 +853,41 @@ function renderStat(){
   list('');if($('#stQ'))$('#stQ').oninput=e=>list(e.target.value);
   $('#stCopy').onclick=()=>{const t=rows.filter(r=>r.k.length).map(r=>'Bài '+(r.i+1)+': '+r.k.map(o=>o.w+' – '+o.m).join('; ')).join('\n');(navigator.clipboard?navigator.clipboard.writeText(t||'(chưa có)'):Promise.reject()).then(()=>toast('Đã sao chép.'),()=>toast('Không sao chép được.'))};
   if(window.QP)QP.mount($('#qpStat'));else{const q=$('#qpStat');if(q)q.remove()}
-  if($('#stReview'))$('#stReview').onclick=()=>{const li=rows.find(r=>r.k.length);if(!li)return;L=li.i;MODE='fc';fcLesson=-1;save();render();const u=lessons[L].map((x,i)=>known.has(x.n)?i:-1).filter(i=>i>=0);if(u.length){fcOrder=u;fcI=0;fcFlip=false;renderFC(lessons[L])}window.scrollTo(0,0)};
+  if($('#stReview'))$('#stReview').onclick=()=>{const li=rows.find(r=>r.k.length);if(!li)return;L=li.i;MODE='fc';fcLesson=-1;save();render();const u=lessons[L].map((x,i)=>known.has(x.n)?i:-1).filter(i=>i>=0);if(u.length){fcF='known';store.set('fcF',fcF);fcPos(lessons[L],null,true);renderFC(lessons[L])}window.scrollTo(0,0)};
 }
+// v3.1: Flashcard nhớ đúng thẻ đang học (từng bài), lọc Tất cả / Chưa thuộc / Đã thuộc
+let fcF=store.get('fcF','all'),fcBase=null;
+const fcMatch=o=>fcF==='all'||(fcF==='new'?!known.has(o.n):known.has(o.n));
+function fcPos(items,n,reset){ // dựng lại thứ tự theo bộ lọc, giữ thẻ n (nếu còn) làm thẻ hiện tại
+  const sv=store.get('fcPos:'+L,null);
+  if(!fcBase||fcLesson!==L){fcBase=sv&&Array.isArray(sv.b)&&sv.b.length===items.length?sv.b:items.map((_,i)=>i);if(n==null&&sv&&!reset)n=sv.n}
+  const prev=fcI;fcOrder=fcBase.filter(i=>fcMatch(items[i]));fcLesson=L;
+  const k=n!=null?fcOrder.findIndex(i=>items[i].n===n):-1;
+  fcI=reset?0:k>=0?k:Math.min(prev,Math.max(0,fcOrder.length-1));fcFlip=false}
+function fcSave(items){const o=fcOrder.length?items[fcOrder[fcI]]:null;store.set('fcPos:'+L,{b:fcBase,n:o?o.n:null})}
+function fcGo(items,n,f){if(f&&f!==fcF){fcF=f;store.set('fcF',f)}fcLesson=-1;fcBase=null;fcPos(items,n);renderFC(items)}
 function renderFC(items){
-  if(fcLesson!==L){fcOrder=items.map((_,i)=>i);fcI=0;fcFlip=false;fcLesson=L}
-  const o=items[fcOrder[fcI]];const isK=known.has(o.n);store.set('fcCur',o.n);logDay();
+  if(fcLesson!==L||!fcOrder)fcPos(items,null);
+  const nAll=items.length,nK=items.filter(x=>known.has(x.n)).length,nN=nAll-nK;
+  const seg=`<div class="fcseg" role="tablist" aria-label="Chọn thẻ để học">${[['all','Tất cả',nAll],['new','Chưa thuộc',nN],['known','Đã thuộc',nK]].map(([f,t,c])=>`<button type="button" role="tab" data-f="${f}" class="${fcF===f?'on':''}" aria-selected="${fcF===f}">${t}<small>${c} từ</small></button>`).join('')}</div>`;
+  const bindSeg=()=>document.querySelectorAll('.fcseg [data-f]').forEach(b=>b.onclick=()=>{const cur=fcOrder.length?items[fcOrder[fcI]].n:null;fcF=b.dataset.f;store.set('fcF',fcF);fcPos(items,cur);renderFC(items)});
+  if(!fcOrder.length){$('#main').innerHTML=`<div class="status"><span class="hint">Chọn nhóm thẻ muốn học.</span></div>${seg}<div class="fcempty"><div style="font-size:2rem">${fcF==='new'?'🎉':'📭'}</div><b>${fcF==='new'?'Em đã thuộc hết các từ của bài này!':'Bài này chưa có từ nào được đánh dấu đã thuộc.'}</b><div class="hint" style="margin-top:6px">${fcF==='new'?'Chọn “Đã thuộc” để ôn lại, hoặc sang bài tiếp theo.':'Chọn “Chưa thuộc” để học, bấm “Đánh dấu đã thuộc” ở mỗi thẻ đã nhớ.'}</div></div>`;bindSeg();return}
+  if(fcI>=fcOrder.length)fcI=fcOrder.length-1;
+  const o=items[fcOrder[fcI]];const isK=known.has(o.n);store.set('fcCur',o.n);fcSave(items);logDay();
   const ex=o.s?esc(o.s).replace('___',`<b>${esc(o.a)}</b>`):'';
   const kc=items.filter(x=>known.has(x.n)).length;
   const front=fcRev?`<div class="front vn">${esc(o.m)}</div>${o.p?`<div class="pron"><span class="pos">${esc(o.p)}</span></div>`:''}`:`<div class="front">${esc(o.w)}</div>${pron(o)}`;
   const back=`<div class="back"><div class="w">${esc(o.w)}</div>${pron(o)}<div class="m">${esc(o.m)}</div>${o.o&&!o.g?`<div class="o">Ghi chú gốc: ${esc(o.o)}</div>`:''}${ex?`<div class="ex">${ex}</div>${o.v?`<div class="exvi">${esc(o.v)}</div>`:''}`:''}${(o.sy||o.an||o.re)?`<dl class="rel">${o.sy?`<div><dt class="sy">Đồng nghĩa</dt><dd>${esc(o.sy)}</dd></div>`:''}${o.an?`<div><dt class="an">Trái nghĩa</dt><dd>${esc(o.an)}</dd></div>`:''}${o.re?`<div><dt class="re">Từ liên quan</dt><dd>${esc(o.re)}</dd></div>`:''}</dl>`:''}</div>`;
-  $('#main').innerHTML=`<div class="status"><span class="hint">Chạm thẻ để lật. Bấm loa để nghe. Phím ← → để chuyển, phím cách để lật.</span><span class="score">${fcI+1}/${items.length} · thuộc ${kc}</span></div>
-  <div class="fc-wrap"><div class="progress"><i style="width:${(fcI+1)/items.length*100}%"></i></div>
+  $('#main').innerHTML=`<div class="status"><span class="hint">Chạm thẻ để lật. Bấm loa để nghe. Phím ← → để chuyển, phím cách để lật.</span><span class="score">${fcI+1}/${fcOrder.length}${fcF==='all'?'':' '+(fcF==='new'?'chưa thuộc':'đã thuộc')} · thuộc ${kc}/${items.length}</span></div>${seg}
+  <div class="fc-wrap"><div class="progress"><i style="width:${(fcI+1)/fcOrder.length*100}%"></i></div>
   <div class="card" id="card" tabindex="0" role="button" aria-label="Lật thẻ"><span class="tag">#${o.n}</span>${isK?'<span class="known">✓ Đã thuộc</span>':''}
   ${fcFlip?back:front+'<div class="tap">Chạm để xem nghĩa</div>'}</div>
   <div class="fc-nav"><button class="btn" id="fp">‹ Trước</button><button class="btn primary" id="ff">Lật thẻ</button><button class="btn" id="fn">Sau ›</button></div>
-  <div class="fc-sub"><button class="btn ${isK?'on':''}" id="fk">${isK?'✓ Đã thuộc':'Đánh dấu đã thuộc'}</button><button class="btn" id="fr">${fcRev?'Hiện tiếng Anh trước':'Hiện tiếng Việt trước'}</button><button class="btn" id="fs">Trộn thẻ</button><button class="btn" id="fu">Chỉ thẻ chưa thuộc</button><button class="btn" id="fo">Theo thứ tự</button><button class="btn" id="fpr" title="Đọc to từ này, phần mềm nghe và chấm">🎤 Luyện phát âm</button></div><div class="pronres" id="prres" aria-live="polite"></div></div>`;
+  <div class="fc-sub"><button class="btn ${isK?'on':''}" id="fk">${isK?'✓ Đã thuộc':'Đánh dấu đã thuộc'}</button><button class="btn" id="fr">${fcRev?'Hiện tiếng Anh trước':'Hiện tiếng Việt trước'}</button><button class="btn" id="fs">🔀 Trộn thẻ</button><button class="btn" id="fo">Theo thứ tự</button><button class="btn" id="fpr" title="Đọc to từ này, phần mềm nghe và chấm">🎤 Luyện phát âm</button></div><div class="pronres" id="prres" aria-live="polite"></div></div>`;
   const flip=()=>{fcFlip=!fcFlip;renderFC(items)};
-  const go=d=>{fcI=(fcI+d+fcOrder.length)%fcOrder.length;fcFlip=false;renderFC(items)};
+  const go=d=>{fcI=(fcI+d+fcOrder.length)%fcOrder.length;fcFlip=false;renderFC(items)};bindSeg();
   $('#card').onclick=flip;$('#ff').onclick=flip;$('#fp').onclick=()=>go(-1);$('#fn').onclick=()=>go(1);
-  $('#fk').onclick=()=>{if(known.has(o.n))known.delete(o.n);else{known.add(o.n);const ka=store.get('knownAt',{});ka[o.n]=today();store.set('knownAt',ka);if(window.QP)QP.hit(1)}store.set('known',[...known]);logDay();renderFC(items)};
+  $('#fk').onclick=()=>{if(known.has(o.n))known.delete(o.n);else{known.add(o.n);const ka=store.get('knownAt',{});ka[o.n]=today();store.set('knownAt',ka);if(window.QP)QP.hit(1)}store.set('known',[...known]);logDay();if(!fcMatch(o)){const p=fcI;fcPos(items,null);fcI=Math.min(p,Math.max(0,fcOrder.length-1));toast(isK?'Đã chuyển về nhóm Chưa thuộc':'✓ Đã thuộc — chuyển sang thẻ tiếp theo')}renderFC(items)};
   $('#fpr').onclick=async()=>{const b=$('#fpr'),out=$('#prres');if(REC){try{REC.stop()}catch(e){}return}
     const target=sayText(o.w).toLowerCase().replace(/[^a-z' -]/g,'').trim();b.classList.add('on');out.className='pronres';out.textContent='🎤 Đang nghe… hãy đọc: '+o.w;
     try{const r=await listen('en-US',t=>{out.textContent='🎤 '+t});b.classList.remove('on');
@@ -877,9 +898,8 @@ function renderFC(items){
       if(ok)logDay();}
     catch(e){b.classList.remove('on');out.className='pronres bad';out.textContent=micErr(e)}};
   $('#fr').onclick=()=>{fcRev=!fcRev;store.set('fcRev',fcRev);fcFlip=false;renderFC(items)};
-  $('#fs').onclick=()=>{fcOrder=shuffle(items.map((_,i)=>i),Math.random);fcI=0;fcFlip=false;renderFC(items)};
-  $('#fu').onclick=()=>{const u=items.map((x,i)=>known.has(x.n)?-1:i).filter(i=>i>=0);if(!u.length)return;fcOrder=shuffle(u,Math.random);fcI=0;fcFlip=false;renderFC(items)};
-  $('#fo').onclick=()=>{fcOrder=items.map((_,i)=>i);fcI=0;fcFlip=false;renderFC(items)};
+  $('#fs').onclick=()=>{fcBase=shuffle(items.map((_,i)=>i),Math.random);fcPos(items,null,true);renderFC(items);toast('Đã trộn thẻ')};
+  $('#fo').onclick=()=>{fcBase=items.map((_,i)=>i);fcPos(items,null,true);renderFC(items)};
 }
 document.addEventListener('keydown',e=>{if(MODE!=='fc'||e.target.tagName==='INPUT'||e.target.tagName==='SELECT')return;
   if(e.key==='ArrowRight')$('#fn')?.click();else if(e.key==='ArrowLeft')$('#fp')?.click();else if(e.key===' '){e.preventDefault();$('#ff')?.click()}});
