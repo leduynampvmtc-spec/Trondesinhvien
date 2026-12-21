@@ -40,7 +40,7 @@ jobs:
           A=android; rm -rf $A; mkdir -p $A/app/src/main/java/vn/edu/pvcollege/tuhoctoeic $A/app/src/main/res/values $A/app/src/main/res/mipmap $A/app/src/main/assets
           W=$A/app/src/main/assets/app; mkdir -p $W
           for f in index.html luyende.html css img js tuvung; do [ -e "$f" ] || { echo "::error title=Thieu file tren repo::Khong thay $f o goc repo - hay keo tha lai TOAN BO noi dung goi TuHocToeic_SinhVien len repo"; exit 1; }; done
-          cp index.html luyende.html $W/
+          cp *.html $W/   # tất cả trang ở gốc (index, luyende, tronde, onsai, huongdan…)
           for f in huongdan.html manifest.webmanifest tronde.html; do [ -f "$f" ] && cp "$f" $W/ || echo "::warning::Repo chua co $f (goi web cu?)"; done
           cp -r css img js tuvung $W/
           [ -d mau ] && cp -r mau $W/ || true
