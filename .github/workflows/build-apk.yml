@@ -176,6 +176,9 @@ jobs:
                           startActivity(it); return true;
                       } catch (Exception e) { return false; }
                   }
+                  /** v3.2: phần Nghe — đổi giọng (cao độ, tốc độ) và hỏi máy còn đang đọc không */
+                  @JavascriptInterface public void voice(float pitch, float rate) { try { if (tts != null) { tts.setPitch(pitch); tts.setSpeechRate(rate); } } catch (Exception e) { } }
+                  @JavascriptInterface public boolean speaking() { try { return tts != null && tts.isSpeaking(); } catch (Exception e) { return false; } }
                   @JavascriptInterface public void install() {
                       runOnUiThread(() -> { try { startActivity(new Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)); } catch (Exception e) { try { startActivity(new Intent("com.android.settings.TTS_SETTINGS")); } catch (Exception e2) { } } });
                   }
