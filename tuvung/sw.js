@@ -1,6 +1,6 @@
 // Bản offline: lưu toàn bộ ứng dụng trong máy. Đổi VERSION khi cập nhật nội dung.
-const VERSION = 'tvtoeic-2in1-v9';
-const CORE = ['./', './index.html', '../js/progress.js', './manifest.json', './apple-touch-icon.png', './icon-192.png', './icon-512.png'];
+const VERSION = 'tvtoeic-2in1-v10';
+const CORE = ['./', './index.html', './data2.js', '../js/progress.js', './manifest.json', './apple-touch-icon.png', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(CORE)).then(() => self.skipWaiting()));
 });
